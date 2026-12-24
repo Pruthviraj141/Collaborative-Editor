@@ -1,5 +1,5 @@
 import { DEFAULT_DIAGRAM_FONT_SIZE } from "./defaults";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import type { Graph, GraphNode } from "../../../shared/graph";
 import { DEFAULT_DIAGRAM_SWATCH } from "../../../shared/diagramColors";
 import { getCachedBrandIcon, loadIconCatalog } from "./BrandIcon";
@@ -17,7 +17,7 @@ export function bounds(nodes: GraphNode[]) {
   return { left, top, width: Math.max(180, right - left), height: Math.max(88, bottom - top) };
 }
 
-export default function Preview({
+function Preview({
   value,
   sequence,
   paper = false
@@ -335,3 +335,5 @@ export default function Preview({
     </svg>
   );
 }
+
+export default memo(Preview);

@@ -1,3 +1,4 @@
+import { useFrameNodeChanges } from "./useFrameNodeChanges";
 import { useCanvasWheel } from "./useCanvasWheel";
 import { CANVAS_SCROLL_SPEED, CANVAS_MIN_ZOOM, CANVAS_MAX_ZOOM } from "./viewport";
 import { DEFAULT_DIAGRAM_FONT_SIZE } from "./defaults";
@@ -14,6 +15,7 @@ import {
   useReactFlow,
   useViewport,
   SelectionMode,
+  type NodeChange,
   type Connection,
   type ConnectionLineComponentProps,
   type ReactFlowInstance
@@ -93,6 +95,16 @@ const TemplateModal = lazy(() => import("./TemplateModal"));
 
 const nodeTypes = { shape: ShapeNode };
 const edgeTypes = { smart: SmartEdge };
+
+function sameFields(a: object, b: object) {
+  return Object.keys(a).length === Object.keys(b).length &&
+    Object.entries(b).every(([key, value]) => Object.is((a as Record<string, unknown>)[key], value));
+}
+
+function retainArray<T>(previous: T[], next: T[]): T[] {
+  return previous.length === next.length && next.every((item, index) => item === previous[index]) ? previous : next;
+}
+
 
 function saveFile(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -306,7 +318,8 @@ function DiagramWorkspace({
   // Broadcast & subscribe to diagram awareness cursors
   useEffect(() => {
     if (!awareness) return;
-    const refresh = () => {
+    const refresh = (changes?: { added: number[]; updated: number[]; removed: number[] }) => {
+      if (changes && [...changes.added, ...changes.updated, ...changes.removed].every((clientId) => clientId === awareness.clientID)) return;
       const cursors: { clientId: number; x: number; y: number; name: string; color: string }[] =
         [];
       for (const [clientId, state] of awareness.getStates()) {
@@ -328,7 +341,7 @@ function DiagramWorkspace({
           });
         }
       }
-      setRemoteCursors(cursors);
+      setRemoteCursors((previous) => previous.length === cursors.length && previous.every((cursor, index) => sameFields(cursor, cursors[index]!)) ? previous : cursors);
     };
     awareness.on("change", refresh);
     refresh();
@@ -412,12 +425,15 @@ function DiagramWorkspace({
   const selectedEdgeIdRef = useRef<string | null>(null);
   selectedEdgeIdRef.current = selectedEdgeId;
 
-  // Sync Yjs graph state into React Flow nodes and edges cleanly without dropping local selection/dragging
+  const cancelNodeEdit = useCallback(() => setEditingNodeId(null), []);
+
+  // Patch changed records and retain untouched render references during collaboration.
   useEffect(() => {
     const selectedSet = new Set(selectedNodeIdsRef.current);
-    setNodes((previous) =>
-      value.nodes.map((node) => {
-        const current = previous.find((row) => row.id === node.id);
+    setNodes((previous) => {
+      const lookup = new Map(previous.map((node) => [node.id, node]));
+      const next = value.nodes.map<ShapeFlowNode>((node) => {
+        const current = lookup.get(node.id);
         const box = nodeBounds(node);
         const data: ShapeNodeData = {
           ...node,
@@ -430,30 +446,41 @@ function DiagramWorkspace({
           isConnectionTarget: hoverTargetNodeId === node.id,
           onStartEdit: setEditingNodeId,
           onCommitLabel: handleCommitLabel,
-          onCancelEdit: () => setEditingNodeId(null),
+          onCancelEdit: cancelNodeEdit,
           onResizeCommit: handleResizeCommit,
           onLinePointsCommit: handleLinePointsCommit,
           onUploadImage: handleUploadImage
         };
+        const position = movingIdsRef.current.has(node.id) && current
+          ? current.position
+          : current?.position.x === box.x && current.position.y === box.y
+            ? current.position : { x: box.x, y: box.y };
+        const zIndex = node.layer ?? (node.shape === "frame" ? -10 : 1);
+        if (current && sameFields(current.data, data) && current.position === position &&
+            current.width === box.width && current.height === box.height && current.zIndex === zIndex) return current;
         return {
           ...current,
           id: node.id,
           type: "shape",
           data,
           selected: current?.selected ?? selectedSet.has(node.id),
-          zIndex: node.layer ?? (node.shape === "frame" ? -10 : 1),
-          position:
-            movingIdsRef.current.has(node.id) && current
-              ? current.position
-              : { x: box.x, y: box.y },
+          zIndex,
+          position,
           width: box.width,
           height: box.height
         };
-      })
-    );
-    setEdges((previous) =>
-      value.edges.map((item) => {
-        const current = previous.find((e) => e.id === item.id);
+      });
+      return retainArray(previous, next);
+    });
+    setEdges((previous) => {
+      const lookup = new Map(previous.map((edge) => [edge.id, edge]));
+      const next = value.edges.map<ConnectedEdge>((item) => {
+        const current = lookup.get(item.id!);
+        const data = {
+          ...item, editable, onLabelChange: handleEdgeLabelChange,
+          onWaypointsChange: handleEdgeWaypointsChange
+        };
+        if (current?.data && sameFields(current.data, data) && current.reconnectable === editable) return current;
         return {
           ...current,
           id: item.id!,
@@ -464,16 +491,13 @@ function DiagramWorkspace({
           reconnectable: editable,
           selected: current?.selected ?? selectedEdgeIdRef.current === item.id,
           type: "smart",
-          data: {
-            ...item,
-            editable,
-            onLabelChange: handleEdgeLabelChange,
-            onWaypointsChange: handleEdgeWaypointsChange
-          }
+          data
         };
-      })
-    );
+      });
+      return retainArray(previous, next);
+    });
   }, [
+    cancelNodeEdit,
     documentId,
     editable,
     editingNodeId,
@@ -549,6 +573,31 @@ function DiagramWorkspace({
     },
     [doc, editable, id, selectSingleNode, tx, value.nodes]
   );
+
+  const handleInsertBrandIcon = useCallback((icon: { slug: string; name: string }) => {
+    const box = stageRef.current?.getBoundingClientRect();
+    const center = box
+      ? reactFlow.screenToFlowPosition({
+          x: box.left + box.width / 2,
+          y: box.top + box.height / 2
+        })
+      : { x: 160, y: 160 };
+    const defaults = defaultNodeDimensions("rounded");
+    createShape(
+      "rounded",
+      {
+        x: center.x - defaults.width / 2 + Math.round((Math.random() - 0.5) * 40),
+        y: center.y - defaults.height / 2 + Math.round((Math.random() - 0.5) * 40)
+      },
+      { brandIcon: icon.slug, label: icon.name }
+    );
+    setTool("select");
+  }, [createShape, reactFlow]);
+  const handleSelectTool = useCallback((next: DiagramTool) => {
+    setTool(next);
+    setMenuOpen(null);
+  }, []);
+  const closeInspector = useCallback(() => setInspectorDismissed(true), []);
 
   const patchNode = useCallback(
     (nodeId: string, patch: Partial<GraphNode>) => {
@@ -831,10 +880,13 @@ function DiagramWorkspace({
   };
 
   const onStagePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    const stageBounds = stageRef.current?.getBoundingClientRect();
-    // Viewport gestures are local; don't publish cursor updates while panning.
+    // Avoid layout reads and remote-cursor renders for local pan/pointer traffic.
+    const gesture = gestureRef.current;
     const panning = ((spacePanning || tool === "hand" || !editable) && e.buttons !== 0) || (e.buttons & 6) !== 0;
-    if (!panning && awareness && stageBounds && Date.now() - cursorThrottleRef.current > 45) {
+    const publishCursor = !panning && awareness && Date.now() - cursorThrottleRef.current > 45;
+    if (!gesture && !publishCursor) return;
+    const stageBounds = stageRef.current?.getBoundingClientRect();
+    if (publishCursor && stageBounds) {
       cursorThrottleRef.current = Date.now();
       const flowPt = reactFlow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
       awareness.setLocalStateField("diagram", {
@@ -844,7 +896,6 @@ function DiagramWorkspace({
       });
     }
 
-    const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== e.pointerId || !stageBounds) return;
     e.preventDefault();
     e.stopPropagation();
@@ -1089,6 +1140,39 @@ function DiagramWorkspace({
     },
     []
   );
+
+  const snapBounds = useMemo(() => value.nodes.map((node) => ({ id: node.id, ...nodeBounds(node) })), [value.nodes]);
+  const applyFrameNodeChanges = useFrameNodeChanges((changes: NodeChange<ShapeFlowNode>[]) => {
+    const moves = changes.filter((change) => change.type === "position" && change.position);
+    const move = moves[0];
+    if (editable && snap && moves.length === 1 && move.type === "position" && move.position) {
+      const box = snapBounds.find((node) => node.id === move.id);
+      if (box) {
+        const snapped = computeSmartSnap({ ...box, ...move.position }, snapBounds.filter((node) => node.id !== move.id), 7 / reactFlow.getZoom());
+        setGuides((previous) => previous.length === snapped.guides.length && previous.every((guide, index) => sameFields(guide, snapped.guides[index]!)) ? previous : snapped.guides);
+        changes = changes.map((change) => change === move ? { ...move, position: { x: snapped.x, y: snapped.y } } : change);
+      }
+    }
+    setNodes((current) => applyNodeChanges(changes, current));
+    if (!editable) return;
+    const finalChanges = changes.filter((change) => change.type === "remove" || (change.type === "position" && change.dragging === false && change.position));
+    if (!finalChanges.length) return;
+    setGuides((previous) => previous.length ? [] : previous);
+    tx(() => {
+      const maps = diagram(doc, id);
+      for (const change of finalChanges) {
+        if (change.type === "position" && change.position) {
+          movingIdsRef.current.delete(change.id);
+          setNode(doc, id, change.id, { x: Math.round(change.position.x), y: Math.round(change.position.y) });
+        } else if (change.type === "remove") {
+          maps.nodes.delete(change.id);
+          for (const edge of value.edges) {
+            if (edge.source === change.id || edge.target === change.id) maps.edges.delete(edge.id!);
+          }
+        }
+      }
+    });
+  });
 
   const selectedNodes = useMemo(
     () => value.nodes.filter((n) => selectedNodeIds.includes(n.id)),
@@ -1572,69 +1656,11 @@ function DiagramWorkspace({
             });
             setSelectedEdgeId(null);
           }}
-          onNodeDrag={(_event, draggedNode) => {
-            if (!editable || !snap) return;
-            const moving = {
-              x: draggedNode.position.x,
-              y: draggedNode.position.y,
-              width: Number(draggedNode.width ?? 164),
-              height: Number(draggedNode.height ?? 68)
-            };
-            const others = value.nodes
-              .filter((n) => n.id !== draggedNode.id)
-              .map(nodeBounds);
-            const snapped = computeSmartSnap(moving, others, 7);
-            setGuides(snapped.guides);
-            if (snapped.x !== moving.x || snapped.y !== moving.y) {
-              setNodes((items) =>
-                items.map((n) =>
-                  n.id === draggedNode.id
-                    ? { ...n, position: { x: snapped.x, y: snapped.y } }
-                    : n
-                )
-              );
-            }
-          }}
-          onNodeDragStop={(_event, draggedNode) => {
-            setGuides([]);
-            movingIdsRef.current.delete(draggedNode.id);
-            if (!editable) return;
-            tx(() =>
-              setNode(doc, id, draggedNode.id, {
-                x: Math.round(draggedNode.position.x),
-                y: Math.round(draggedNode.position.y)
-              })
-            );
-          }}
           onNodesChange={(changes) => {
-            setNodes((current) => applyNodeChanges(changes, current));
-            if (!editable) return;
             for (const change of changes) {
-              if (change.type === "position" && change.dragging) {
-                movingIdsRef.current.add(change.id);
-              }
-              if (change.type === "position" && change.dragging === false && change.position) {
-                movingIdsRef.current.delete(change.id);
-                setGuides([]);
-                tx(() =>
-                  setNode(doc, id, change.id, {
-                    x: Math.round(change.position!.x),
-                    y: Math.round(change.position!.y)
-                  })
-                );
-              }
-              if (change.type === "remove") {
-                tx(() => {
-                  const maps = diagram(doc, id);
-                  maps.nodes.delete(change.id);
-                  for (const item of value.edges) {
-                    if (item.source === change.id || item.target === change.id) {
-                      maps.edges.delete(item.id!);
-                    }
-                  }
-                });
-              }
+              if (change.type === "position" && change.dragging) movingIdsRef.current.add(change.id);
             }
+            applyFrameNodeChanges(changes);
           }}
           onEdgesChange={(changes) => {
             setEdges((current) => applyEdgeChanges(changes, current));
@@ -1855,29 +1881,8 @@ function DiagramWorkspace({
         {editable && (
           <DiagramToolbar
             activeTool={spacePanning ? "hand" : tool}
-            onSelectTool={(next) => {
-              setTool(next);
-              setMenuOpen(null);
-            }}
-            onInsertBrandIcon={(icon) => {
-              const box = stageRef.current?.getBoundingClientRect();
-              const center = box
-                ? reactFlow.screenToFlowPosition({
-                    x: box.left + box.width / 2,
-                    y: box.top + box.height / 2
-                  })
-                : { x: 160, y: 160 };
-              const defaults = defaultNodeDimensions("rounded");
-              createShape(
-                "rounded",
-                {
-                  x: center.x - defaults.width / 2 + Math.round((Math.random() - 0.5) * 40),
-                  y: center.y - defaults.height / 2 + Math.round((Math.random() - 0.5) * 40)
-                },
-                { brandIcon: icon.slug, label: icon.name }
-              );
-              setTool("select");
-            }}
+            onSelectTool={handleSelectTool}
+            onInsertBrandIcon={handleInsertBrandIcon}
             pencilSettings={pencilSettings}
             onPencilSettingsChange={setPencilSettings}
           />
@@ -1897,7 +1902,7 @@ function DiagramWorkspace({
               onAlign={alignSelected}
               onDistribute={distributeSelected}
               onReorderLayer={reorderLayer}
-              onClose={() => setInspectorDismissed(true)}
+              onClose={closeInspector}
             />
           )}
           {layersOpen && (

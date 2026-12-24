@@ -2086,7 +2086,7 @@ h2 {
   padding: 2px 8px;
   font-size: 18px;
   font-weight: 500;
-  box-shadow: var(--shadow-small);
+  box-shadow: none;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -2158,10 +2158,9 @@ h2 {
   gap: 2px;
   padding: 5px 7px;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--surface) 95%, transparent);
-  backdrop-filter: blur(8px);
+  background: var(--surface);
   border: 1px solid var(--border);
-  box-shadow: var(--shadow);
+  box-shadow: none;
   max-width: 100%;
   overflow-x: auto;
 }
@@ -2277,10 +2276,9 @@ h2 {
   gap: 2px;
   padding: 4px 6px;
   border-radius: 10px;
-  background: color-mix(in srgb, var(--surface) 95%, transparent);
-  backdrop-filter: blur(8px);
+  background: var(--surface);
   border: 1px solid var(--border);
-  box-shadow: var(--shadow);
+  box-shadow: none;
 }
 
 .diagram-zoom-pill button {

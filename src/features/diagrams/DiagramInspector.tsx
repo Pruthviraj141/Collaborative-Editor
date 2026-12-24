@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { DEFAULT_DIAGRAM_FONT_SIZE } from "./defaults";
 import {
   AlignCenter,
@@ -28,7 +29,7 @@ import { EDGE_COLORS, SHAPE_SWATCHES, buildFlippedEdgePatch } from "./geometry";
 export type AlignAxis = "left" | "centerX" | "right" | "top" | "centerY" | "bottom";
 export type DistributeAxis = "horizontal" | "vertical";
 
-export function DiagramInspector({
+export const DiagramInspector = memo(function DiagramInspector({
   selectedNodes,
   selectedEdge,
   onPatchNode,
@@ -530,7 +531,7 @@ export function DiagramInspector({
   }
 
   return null;
-}
+});
 
 export function LayersPanel({
   nodes,

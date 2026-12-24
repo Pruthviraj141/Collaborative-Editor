@@ -1,5 +1,11 @@
 # Progress
 
+## Focused canvas performance fix
+
+A 50-node/100-edge browser comparison identified whole-graph serialization on single-record edits: 150 Y.Map serializations before, 1 after. Graph observers now publish changed records once per Yjs transaction and preserve unchanged render identities. Memoized the hidden export SVG and inspector, stabilized toolbar callbacks, coalesced drag positions with requestAnimationFrame, removed duplicate release writes, and removed canvas blur/shadow/transition costs. Local awareness no longer rebuilds remote cursor UI; idle/panning pointer events avoid layout reads.
+
+Focused comparison, quick Chromium interaction check and typecheck passed. Dragging produced zero document writes and release exactly one final transaction; peer synchronization, remote labels, resizing and local pan/zoom remained working. No sustained FPS claim or backend/dependency changes.
+
 ## Diagram navigation and permanent 15px defaults
 
 Improved the native React Flow viewport: faster two-axis scroll, normalized Linux wheel/pinch input, cursor-anchored Ctrl/Meta zoom, immediate zoom buttons, temporary Space-pan with blur recovery, partial marquee selection, and no shared writes/cursor broadcasts while panning. Toolbar hints now have valid small typography and remain visible on mobile. One frontend constant controls 15px label defaults while explicitly customized font sizes remain intact.

@@ -8,7 +8,7 @@ import {
   setEdge,
   setNode
 } from "../../../shared/diagrams";
-import { graph, type Graph } from "../../../shared/graph";
+import { graph, type Graph, type GraphNode, type GraphEdge } from "../../../shared/graph";
 
 export function readGraph(doc: Doc, id: string): Graph {
   const { nodes, edges } = diagram(doc, id);
@@ -28,14 +28,60 @@ export function readGraph(doc: Doc, id: string): Graph {
 export function useGraph(doc: Doc, id: string) {
   const [value, setValue] = useState(() => readGraph(doc, id));
   useEffect(() => {
-    const refresh = () => setValue(readGraph(doc, id));
-    const { nodes, edges } = diagram(doc, id);
-    nodes.observeDeep(refresh);
-    edges.observeDeep(refresh);
-    refresh();
+    const maps = diagram(doc, id);
+    let current = readGraph(doc, id);
+    const nodes = new Map(current.nodes.map((node) => [node.id, node]));
+    const edges = new Map(current.edges.map((edge) => [edge.id!, edge]));
+    const dirtyNodes = new Set<string>();
+    const dirtyEdges = new Set<string>();
+    type Change = { path: (string | number)[]; changes: { keys: Map<string, unknown> } };
+    const collect = (events: Change[], dirty: Set<string>) => {
+      for (const event of events) {
+        if (typeof event.path[0] === "string") dirty.add(event.path[0]);
+        else for (const key of event.changes.keys.keys()) dirty.add(key);
+      }
+    };
+    const onNodes = (events: Change[]) => collect(events, dirtyNodes);
+    const onEdges = (events: Change[]) => collect(events, dirtyEdges);
+    const flush = () => {
+      if (!dirtyNodes.size && !dirtyEdges.size) return;
+      let membershipChanged = false;
+      const nodesChanged = dirtyNodes.size > 0;
+      const edgesChanged = dirtyEdges.size > 0;
+      for (const nodeId of dirtyNodes) {
+        const row = maps.nodes.get(nodeId);
+        const parsed = row && graph.shape.nodes.element.safeParse({ ...row.toJSON(), id: nodeId });
+        const node = parsed && parsed.success ? parsed.data : undefined;
+        if (nodes.has(nodeId) !== Boolean(node)) membershipChanged = true;
+        if (node) nodes.set(nodeId, node as GraphNode);
+        else nodes.delete(nodeId);
+      }
+      for (const edgeId of dirtyEdges) {
+        const row = maps.edges.get(edgeId);
+        const parsed = row && graph.shape.edges.element.safeParse({ ...row.toJSON(), id: edgeId });
+        if (parsed && parsed.success) edges.set(edgeId, parsed.data as GraphEdge);
+        else edges.delete(edgeId);
+      }
+      current = {
+        nodes: nodesChanged ? [...nodes.values()] : current.nodes,
+        edges:
+          edgesChanged || membershipChanged
+            ? [...edges.values()].filter((edge) => nodes.has(edge.source) && nodes.has(edge.target))
+            : current.edges
+      };
+      dirtyNodes.clear();
+      dirtyEdges.clear();
+      setValue(current);
+    };
+    maps.nodes.observeDeep(onNodes);
+    maps.edges.observeDeep(onEdges);
+    // One publication after both maps have finished the same Yjs transaction.
+    doc.on("afterTransaction", flush);
+    setValue(current);
     return () => {
-      nodes.unobserveDeep(refresh);
-      edges.unobserveDeep(refresh);
+      maps.nodes.unobserveDeep(onNodes);
+      maps.edges.unobserveDeep(onEdges);
+      doc.off("afterTransaction", flush);
     };
   }, [doc, id]);
   return value;
