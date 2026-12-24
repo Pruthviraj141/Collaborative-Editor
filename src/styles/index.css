@@ -745,12 +745,30 @@ h2 {
   box-shadow: var(--shadow);
 }
 
-.voice-error {
-  font-size: 11px;
+.voice-error-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 65;
+  width: min(320px, calc(100vw - 24px));
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--surface);
+  border: 1px solid #c94940;
   color: #c94940;
-  max-width: 180px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+  box-shadow: var(--shadow);
+}
+
+.voice-error-popover button {
+  padding: 2px;
+  color: #c94940;
+  flex: none;
 }
 
 /* Format toolbar & dropdowns */
