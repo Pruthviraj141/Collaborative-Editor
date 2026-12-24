@@ -1,3 +1,4 @@
+import { DEFAULT_DIAGRAM_FONT_SIZE } from "./defaults";
 import {
   AlignCenter,
   AlignHorizontalDistributeCenter,
@@ -338,13 +339,13 @@ export function DiagramInspector({
               </div>
             </div>
             <label className="diagram-range-field">
-              <span>Font size ({node.fontSize ?? 25}px)</span>
+              <span>Font size ({node.fontSize ?? DEFAULT_DIAGRAM_FONT_SIZE}px)</span>
               <input
                 type="range"
                 min="10"
                 max="32"
                 step="1"
-                value={node.fontSize ?? 25}
+                value={node.fontSize ?? DEFAULT_DIAGRAM_FONT_SIZE}
                 onChange={(e) => onPatchNode(node.id, { fontSize: Number(e.target.value) })}
               />
             </label>

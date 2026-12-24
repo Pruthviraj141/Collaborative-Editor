@@ -1,5 +1,11 @@
 # Progress
 
+## Diagram navigation and permanent 15px defaults
+
+Improved the native React Flow viewport: faster two-axis scroll, normalized Linux wheel/pinch input, cursor-anchored Ctrl/Meta zoom, immediate zoom buttons, temporary Space-pan with blur recovery, partial marquee selection, and no shared writes/cursor broadcasts while panning. Toolbar hints now have valid small typography and remain visible on mobile. One frontend constant controls 15px label defaults while explicitly customized font sizes remain intact.
+
+Chromium and Firefox input/manipulation checks passed; inspected desktop and mobile screenshots. Typecheck, lint, unit tests and production build passed. Browser events exercised trackpad-style gestures; physical trackpad hardware and sustained FPS were not measured. Details and research links are in [diagram engine](diagram-engine.md#implemented-viewport-controls).
+
 ## Blue-gray theme and expressive diagrams
 
 Centralized application colors now use layered charcoal/blue-gray surfaces, warm white text and muted blue actions, with a consistent light theme. Diagram paint is no longer desaturated by dark mode. Added text and connector color pickers, retained the quick palettes and original logo colors, and raised default shape labels to 25px (connector labels 18px). New templates and AI output receive frontend semantic colors and roomier geometry; saved user colors and positions are preserved.

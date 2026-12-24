@@ -1,3 +1,4 @@
+import { DEFAULT_DIAGRAM_FONT_SIZE } from "./defaults";
 import { useEffect, useState } from "react";
 import type { Graph, GraphNode } from "../../../shared/graph";
 import { DEFAULT_DIAGRAM_SWATCH } from "../../../shared/diagramColors";
@@ -68,7 +69,7 @@ export default function Preview({
             ? "none"
             : paint(node.shape === "frame" ? "frame" : "fill", node.fill ?? DEFAULT_DIAGRAM_SWATCH.fill);
         const textColor = node.textColor ?? (node.shape === "text" || (node.shape === "frame" && node.fill === "transparent") ? (paper ? "#28313d" : "var(--ink)") : DEFAULT_DIAGRAM_SWATCH.textColor);
-        const fontSize = node.fontSize ?? 25;
+        const fontSize = node.fontSize ?? DEFAULT_DIAGRAM_FONT_SIZE;
         const dashArray = node.borderStyle === "dashed" || node.shape === "frame" ? "6 4" : undefined;
 
         if (node.shape === "line") {
@@ -320,7 +321,7 @@ export default function Preview({
                   textAnchor="middle"
                   dominantBaseline="middle"
                   fill={paper ? "#28313d" : "var(--ink)"}
-                  fontSize="18"
+                  fontSize={DEFAULT_DIAGRAM_FONT_SIZE}
                   fontWeight="600"
                   fontFamily="system-ui, sans-serif"
                 >

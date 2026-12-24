@@ -1,3 +1,6 @@
+import { useCanvasWheel } from "./useCanvasWheel";
+import { CANVAS_SCROLL_SPEED, CANVAS_MIN_ZOOM, CANVAS_MAX_ZOOM } from "./viewport";
+import { DEFAULT_DIAGRAM_FONT_SIZE } from "./defaults";
 import {
   Background,
   BackgroundVariant,
@@ -10,6 +13,7 @@ import {
   useNodesInitialized,
   useReactFlow,
   useViewport,
+  SelectionMode,
   type Connection,
   type ConnectionLineComponentProps,
   type ReactFlowInstance
@@ -224,11 +228,26 @@ function DiagramWorkspace({
   const flowInstance = useRef<ReactFlowInstance<ShapeFlowNode, ConnectedEdge> | null>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  useCanvasWheel(stageRef);
   const exportPreviewRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    workspaceRef.current?.focus({ preventScroll: true });
+  }, [id]);
+
   const [tool, setTool] = useState<DiagramTool>(editable ? "select" : "hand");
   const [spacePanning, setSpacePanning] = useState(false);
+  useEffect(() => {
+    const release = () => setSpacePanning(false);
+    const onKeyUp = (event: KeyboardEvent) => { if (event.code === "Space") release(); };
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", release);
+    return () => {
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", release);
+    };
+  }, []);
   const [snap, setSnap] = useState(true);
   const [layersOpen, setLayersOpen] = useState(false);
   const [inspectorDismissed, setInspectorDismissed] = useState(false);
@@ -508,7 +527,7 @@ function DiagramWorkspace({
       const maxLayer = value.nodes.reduce((m, n) => Math.max(m, n.layer ?? 0), 0);
       const fields: Record<string, unknown> = {
         label: opts?.label ?? defaultNodeLabel(shape),
-        fontSize: 25,
+        fontSize: DEFAULT_DIAGRAM_FONT_SIZE,
         shape,
         x: Math.round(pos.x),
         y: Math.round(pos.y),
@@ -813,8 +832,9 @@ function DiagramWorkspace({
 
   const onStagePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     const stageBounds = stageRef.current?.getBoundingClientRect();
-    // Awareness cursor update
-    if (awareness && stageBounds && Date.now() - cursorThrottleRef.current > 45) {
+    // Viewport gestures are local; don't publish cursor updates while panning.
+    const panning = ((spacePanning || tool === "hand" || !editable) && e.buttons !== 0) || (e.buttons & 6) !== 0;
+    if (!panning && awareness && stageBounds && Date.now() - cursorThrottleRef.current > 45) {
       cursorThrottleRef.current = Date.now();
       const flowPt = reactFlow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
       awareness.setLocalStateField("diagram", {
@@ -1090,9 +1110,9 @@ function DiagramWorkspace({
       tabIndex={-1}
       onKeyDown={(e) => {
         const target = e.target as HTMLElement;
-        if (target.closest("input, select, textarea, [contenteditable='true']")) return;
+        if (e.nativeEvent.isComposing || target.isContentEditable || target.closest("input, select, textarea, [role='textbox']")) return;
 
-        if (e.code === "Space" && !e.repeat) {
+        if (e.code === "Space" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
           e.preventDefault();
           setSpacePanning(true);
           return;
@@ -1123,9 +1143,9 @@ function DiagramWorkspace({
         const mod = e.metaKey || e.ctrlKey;
         const key = e.key.toLowerCase();
 
-        if (!mod && !e.altKey && editable) {
+        if (!mod && !e.altKey) {
           const shortcutTool = TOOL_SHORTCUTS.get(key);
-          if (shortcutTool) {
+          if (shortcutTool && (editable || shortcutTool === "hand" || shortcutTool === "select")) {
             e.preventDefault();
             setTool(shortcutTool);
             return;
@@ -1417,9 +1437,18 @@ function DiagramWorkspace({
           panOnDrag={tool === "hand" || spacePanning || !editable ? true : [1, 2]}
           selectionOnDrag={editable && tool === "select" && !spacePanning}
           panOnScroll
+          panOnScrollSpeed={CANVAS_SCROLL_SPEED}
+          zoomOnScroll={false}
+          zoomOnPinch
+          zoomActivationKeyCode={["Control", "Meta"]}
+          panActivationKeyCode={null}
+          selectionMode={SelectionMode.Partial}
+          nodeDragThreshold={1}
+          connectionDragThreshold={1}
+          paneClickDistance={1}
           zoomOnDoubleClick={false}
-          minZoom={0.15}
-          maxZoom={3}
+          minZoom={CANVAS_MIN_ZOOM}
+          maxZoom={CANVAS_MAX_ZOOM}
           nodesDraggable={editable && tool === "select" && !spacePanning}
           nodesConnectable={editable}
           elementsSelectable={tool === "select" || tool === "hand"}
@@ -1767,7 +1796,7 @@ function DiagramWorkspace({
             type="button"
             title="Zoom out"
             aria-label="Zoom out"
-            onClick={() => void reactFlow.zoomOut({ duration: 150 })}
+            onClick={() => void reactFlow.zoomOut({ duration: 0 })}
           >
             <Minus size={15} />
           </button>
@@ -1775,7 +1804,7 @@ function DiagramWorkspace({
             type="button"
             title="Reset zoom to 100%"
             className="diagram-zoom-readout"
-            onClick={() => void reactFlow.zoomTo(1, { duration: 150 })}
+            onClick={() => void reactFlow.zoomTo(1, { duration: 0 })}
           >
             <ZoomDisplay />
           </button>
@@ -1783,7 +1812,7 @@ function DiagramWorkspace({
             type="button"
             title="Zoom in"
             aria-label="Zoom in"
-            onClick={() => void reactFlow.zoomIn({ duration: 150 })}
+            onClick={() => void reactFlow.zoomIn({ duration: 0 })}
           >
             <Plus size={15} />
           </button>

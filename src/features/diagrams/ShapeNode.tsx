@@ -1,3 +1,4 @@
+import { DEFAULT_DIAGRAM_FONT_SIZE } from "./defaults";
 import {
   Handle,
   NodeResizer,
@@ -240,7 +241,7 @@ export const ShapeNode = memo(function ShapeNode({
     data.textColor || (shape !== "text" && (shape !== "frame" || data.fill !== "transparent"))
       ? diagramPaint("text", data.textColor ?? DEFAULT_DIAGRAM_SWATCH.textColor)
       : "var(--ink)";
-  const fontSize = data.fontSize ?? 25;
+  const fontSize = data.fontSize ?? DEFAULT_DIAGRAM_FONT_SIZE;
   const fontWeight = data.fontWeight ?? (shape === "frame" ? 600 : 500);
   const align = data.align ?? (shape === "frame" ? "left" : "center");
 

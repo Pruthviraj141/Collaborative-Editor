@@ -1,3 +1,4 @@
+import { DEFAULT_DIAGRAM_FONT_SIZE } from "./defaults";
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -198,6 +199,7 @@ export default memo(function SmartEdge(props: EdgeProps<ConnectedEdge>) {
           <div
             className={`diagram-edge-label nodrag nopan ${selected ? "is-selected" : ""}`}
             style={{
+              fontSize: DEFAULT_DIAGRAM_FONT_SIZE,
               transform: `translate(-50%, -50%) translate(${geom.labelX}px, ${geom.labelY}px)`
             }}
             onDoubleClick={(e) => {

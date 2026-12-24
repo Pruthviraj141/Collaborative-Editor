@@ -1,3 +1,4 @@
+import { DEFAULT_DIAGRAM_FONT_SIZE } from "./defaults";
 import type { Graph, GraphNode } from "../../../shared/graph";
 import { SHAPE_SWATCHES } from "./geometry";
 
@@ -33,7 +34,7 @@ export function styleGeneratedGraph(value: Graph): Graph {
         y: (node.y ?? 0) * scale,
         width: Math.min(2400, (node.width ?? 168) * scale),
         height: Math.min(2400, (node.height ?? 68) * scale),
-        fontSize: node.fontSize ?? 25,
+        fontSize: node.fontSize ?? DEFAULT_DIAGRAM_FONT_SIZE,
         fill: frame ? "transparent" : (node.fill ?? swatch.fill),
         border: frame ? "#6e86a4" : (node.border ?? swatch.border),
         textColor: frame ? "#6e86a4" : (node.textColor ?? swatch.textColor)

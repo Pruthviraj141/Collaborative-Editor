@@ -2098,7 +2098,7 @@ h2 {
 .diagram-edge-label-input {
   width: 130px;
   padding: 1px 4px;
-  font-size: 11.5px;
+  font-size: inherit;
   border: 1px solid var(--accent);
   border-radius: 4px;
 }
@@ -2192,17 +2192,20 @@ h2 {
 .diagram-tool-btn {
   position: relative;
   width: 36px;
-  height: 36px;
+  height: 44px;
+  flex-direction: column;
+  gap: 3px;
   padding: 0;
   border-radius: 8px;
   flex: none;
 }
 
 .diagram-tool-btn kbd {
-  position: absolute;
-  right: 3px;
-  bottom: 2px;
-  font: 500 9px/1 inherit;
+  display: block;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 9px;
+  font-weight: 500;
+  line-height: 1;
   color: var(--muted);
   pointer-events: none;
 }
@@ -2688,8 +2691,7 @@ h2 {
     gap: 4px;
   }
   .diagram-btn-text-full,
-  .diagram-btn-label,
-  .diagram-tool-btn kbd {
+  .diagram-btn-label {
     display: none;
   }
   .diagram-btn-text-short {

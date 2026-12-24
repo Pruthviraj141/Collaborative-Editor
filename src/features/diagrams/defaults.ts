@@ -1,0 +1,1 @@
+export const DEFAULT_DIAGRAM_FONT_SIZE = 15;
