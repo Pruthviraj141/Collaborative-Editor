@@ -15,13 +15,15 @@ const baseOrigin = process.env.TEST_ORIGIN ?? "http://localhost:5173";
 const folder = await mkdtemp(join(tmpdir(), "writerflow-repair-"));
 const browser = await chromium.launch({
   executablePath: "/usr/bin/google-chrome",
-  args: ["--no-sandbox"]
+  args: ["--no-sandbox", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"]
 });
 
 const ownerEmail = `wfowner-${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}@example.invalid`;
 const ownerPassword = crypto.randomUUID() + crypto.randomUUID();
 let ownerId;
 let documentId;
+let ownerPage;
+let guestPage;
 const guestUserIds = [];
 
 let stage = "initialize";
@@ -37,32 +39,79 @@ try {
   assert.ok(createdOwner.data.user && !createdOwner.error, "Owner account created");
   ownerId = createdOwner.data.user.id;
 
-  const publicAuth = createClient(env.SUPABASE_URL, env.SUPABASE_PUBLISHABLE_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false }
-  });
-  const signedIn = await publicAuth.auth.signInWithPassword({
-    email: ownerEmail,
-    password: ownerPassword
-  });
-  assert.ok(signedIn.data.session && !signedIn.error, "Owner signed in");
-  const ref = new URL(env.SUPABASE_URL).hostname.split(".")[0];
-
   const ownerCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  const ownerPage = await ownerCtx.newPage();
-  ownerPage.on("pageerror", (e) => console.error("Owner pageerror:", e.stack || e.message));
+  await ownerCtx.grantPermissions(["clipboard-read", "clipboard-write"]);
+  ownerPage = await ownerCtx.newPage();
+  ownerPage.setDefaultTimeout(30000);
+  ownerPage.on("pageerror", (e) => console.error("Owner pageerror:", e.message));
 
   await ownerPage.goto(baseOrigin);
-  await ownerPage.evaluate(
-    ([storageKey, sessionVal]) => localStorage.setItem(storageKey, JSON.stringify(sessionVal)),
-    [`sb-${ref}-auth-token`, signedIn.data.session]
-  );
-  await ownerPage.reload();
-  await ownerPage.getByRole("heading", { name: "Documents", exact: true }).waitFor({ timeout: 20000 });
+  await ownerPage.getByRole("heading", { name: "Sign in to WriterFlow" }).waitFor();
+  await ownerPage.screenshot({ path: join(folder, "00-home-desktop.png"), animations: "disabled" });
+  await ownerPage.getByRole("button", { name: "Use dark theme" }).click();
+  await ownerPage.screenshot({ path: join(folder, "00-home-dark.png"), animations: "disabled" });
+  await ownerPage.getByRole("button", { name: "Use light theme" }).click();
 
+  for (const width of [768, 390]) {
+    const small = await browser.newPage({ viewport: { width, height: 844 }, reducedMotion: "reduce" });
+    await small.goto(baseOrigin);
+    await small.getByRole("heading", { name: "Sign in to WriterFlow" }).waitFor();
+    assert.ok(await small.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    assert.equal(await small.locator(".preview-cursor").evaluate((element) => getComputedStyle(element).animationName), "none");
+    await small.screenshot({ path: join(folder, `00-home-${width}.png`), fullPage: true });
+    await small.context().close();
+  }
+
+  await ownerPage.getByLabel("Username").fill(ownerEmail);
+  await ownerPage.getByLabel("Password").fill(ownerPassword);
+  await ownerPage.getByRole("button", { name: "Continue" }).click();
+  await ownerPage.getByRole("heading", { name: "Recent", exact: true }).waitFor({ timeout: 20000 });
+  await ownerPage.getByText("No recent documents").waitFor();
+  await ownerPage.screenshot({ path: join(folder, "00-recent-empty.png") });
+
+  const creating = ownerPage.waitForResponse((response) =>
+    /\/api\/documents\/?$/.test(new URL(response.url()).pathname) && response.request().method() === "POST"
+  );
   await ownerPage.getByRole("button", { name: "New document" }).click();
-  await ownerPage.getByLabel("Document body").waitFor({ timeout: 15000 });
-  documentId = new URL(ownerPage.url()).pathname.split("/").pop();
+  const createdDocument = await creating;
+  assert.ok(createdDocument.ok(), `Create document returned HTTP ${createdDocument.status()}`);
+  documentId = (await createdDocument.json()).id;
   assert.ok(documentId, "Document created");
+  await ownerPage.getByLabel("Document body").waitFor();
+
+  stage = "inline document title save, cancel and search";
+  const title = ownerPage.getByLabel("Document title");
+  await title.fill("Canceled title");
+  await title.press("Escape");
+  assert.equal(await title.inputValue(), "Untitled Document");
+  await title.fill("   ");
+  await title.press("Enter");
+  assert.equal(await title.inputValue(), "Untitled Document");
+  const patched = ownerPage.waitForResponse((response) =>
+    response.url().endsWith(`/${documentId}`) && response.request().method() === "PATCH"
+  );
+  await title.fill("System design notes");
+  await title.press("Enter");
+  assert.ok((await patched).ok(), "Title PATCH succeeded");
+  await ownerPage.reload();
+  await title.waitFor();
+  assert.equal(await title.inputValue(), "System design notes");
+  await title.fill("System design journal");
+  const blurSave = ownerPage.waitForResponse((response) =>
+    response.url().endsWith(`/${documentId}`) && response.request().method() === "PATCH"
+  );
+  await ownerPage.getByLabel("Document body").click();
+  assert.ok((await blurSave).ok(), "Blur saved the title");
+  await ownerPage.getByRole("button", { name: "Documents", exact: true }).click();
+  const search = ownerPage.getByRole("searchbox", { name: "Search documents" });
+  await search.fill("nonexistent");
+  await ownerPage.getByText("No matching documents").waitFor();
+  await ownerPage.getByRole("button", { name: "Clear search" }).click();
+  await search.fill("design journal");
+  await ownerPage.getByRole("link", { name: /^System design journal Edited/ }).waitFor();
+  await ownerPage.screenshot({ path: join(folder, "00-recent.png") });
+  await ownerPage.getByRole("link", { name: /^System design journal Edited/ }).click();
+  console.log("PASS home, real sign-in, recent dashboard, inline title Enter/blur/Escape/blank/reload, and search.");
 
   // Type initial document text & verify slash menu
   await ownerPage.getByLabel("Document body").click();
@@ -200,36 +249,61 @@ try {
   // 8. Create a shareable editor link
   stage = "create shareable editor link";
   await ownerPage.getByRole("button", { name: "Share", exact: true }).click();
-  await ownerPage.getByRole("switch").click();
-  await ownerPage.getByLabel("Anyone with the link role").waitFor({ timeout: 5000 });
-  await ownerPage.getByLabel("Anyone with the link role").selectOption("editor");
-  await ownerPage.getByText(/can edit and join voice/i).waitFor({ timeout: 5000 });
+  const permission = ownerPage.getByLabel("Anyone with the link role");
+  await permission.waitFor();
+  assert.equal(await permission.inputValue(), "editor");
+  const generated = ownerPage.waitForResponse((response) =>
+    response.url().endsWith("/share") && response.request().method() === "PUT"
+  );
+  await ownerPage.getByRole("button", { name: "Create link" }).click();
+  const linkReply = await generated;
+  assert.ok(linkReply.ok(), `Create link returned ${linkReply.status()}${linkReply.ok() ? "" : `: ${await linkReply.text()}`}`);
   const shareUrlInput = ownerPage.getByLabel("Shareable link");
   await shareUrlInput.waitFor({ timeout: 5000 });
   const editShareUrl = await shareUrlInput.inputValue();
-  assert.ok(editShareUrl.includes("/s/"), `Share link generated: ${editShareUrl}`);
+  assert.ok(editShareUrl.includes("/s/"), "Share link generated");
+  await ownerPage.getByRole("button", { name: "Copy link" }).click();
+  await ownerPage.getByRole("button", { name: "Copied", exact: true }).waitFor();
+  assert.equal(await ownerPage.evaluate(() => navigator.clipboard.readText()), editShareUrl);
   await ownerPage.screenshot({ path: join(folder, "04-share-modal.png") });
   await ownerPage.getByRole("button", { name: "Close share dialog" }).click();
-  console.log(`PASS 8: Shareable editor link created (${editShareUrl}).`);
+  console.log("PASS 8: Editable link created by default and copied.");
 
   // 9 & 10. Open share link in a fresh browser context WITHOUT logging in (use LAN origin if configured, or baseOrigin path)
   stage = "guest opens editor link without login";
   const guestCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  const guestPage = await guestCtx.newPage();
-  guestPage.on("pageerror", (e) => console.error("Guest pageerror:", e.stack || e.message));
+  guestPage = await guestCtx.newPage();
+  guestPage.setDefaultTimeout(45000);
+  guestPage.on("pageerror", (e) => console.error("Guest pageerror:", e.message));
 
   const targetSharePath = new URL(editShareUrl).pathname;
   await guestPage.goto(`${baseOrigin}${targetSharePath}`);
-  await guestPage.getByLabel("Document body").waitFor({ timeout: 20000 });
+  await guestPage.getByLabel("Your name").fill("  ");
+  await guestPage.getByRole("button", { name: "Join document" }).click();
+  await guestPage.getByRole("alert").getByText("Enter a display name to continue.").waitFor();
+  await guestPage.screenshot({ path: join(folder, "05-guest-entry.png"), animations: "disabled" });
+  await guestPage.getByLabel("Your name").fill("Morgan");
+  await guestPage.getByRole("button", { name: "Join document" }).click();
+  await guestPage.getByLabel("Document body").waitFor();
   await guestPage.locator(".guest-pill").waitFor({ timeout: 5000 });
   const guestLabel = await guestPage.locator(".guest-pill").textContent();
-  assert.ok(guestLabel?.includes("Can edit"), `Guest pill shows Can edit: ${guestLabel}`);
+  assert.match(guestLabel, /Morgan.*Can edit/);
+  await ownerPage.locator('.presence [title="Morgan"]').waitFor();
+  await guestPage.getByLabel("Document body").click();
+  await ownerPage.locator(".collaboration-carets__label").getByText("Morgan", { exact: true }).waitFor({ state: "attached" });
 
-  // Refresh persistence check for guest!
+  stage = "guest session and name after refresh";
   await guestPage.reload();
-  await guestPage.getByLabel("Document body").waitFor({ timeout: 15000 });
+  await guestPage.getByLabel("Document body").waitFor();
   await guestPage.locator(".guest-pill").waitFor({ timeout: 5000 });
   console.log("PASS 9-10: Unauthenticated guest opened document directly & persisted across refresh.");
+
+  const returningPage = await guestCtx.newPage();
+  await returningPage.goto(`${baseOrigin}${targetSharePath}`);
+  const returning = returningPage.getByLabel("Your name");
+  await returning.waitFor();
+  assert.equal(await returning.inputValue(), "Morgan");
+  await returningPage.close();
 
   // Record guest user ID for cleanup
   const { data: membersRows } = await admin
@@ -271,6 +345,39 @@ try {
   await guestPage.getByRole("button", { name: "Back to document" }).click();
   console.log("PASS 11: Real-time text & diagram sync verified between owner and guest.");
 
+  stage = "template library and reconnect";
+  await ownerPage.getByRole("button", { name: "Edit diagram" }).first().click();
+  await ownerPage.getByRole("button", { name: "Templates", exact: true }).click();
+  const templateGrid = ownerPage.getByRole("dialog", { name: "Diagram templates" });
+  await templateGrid.locator(".template-thumb > svg").first().waitFor();
+  assert.ok(await templateGrid.locator(".template-thumb > svg").count() < await templateGrid.locator(".template-card").count());
+  await templateGrid.getByRole("button", { name: "AI & Data Engineering" }).click();
+  await templateGrid.getByRole("searchbox").fill("RAG");
+  await templateGrid.getByRole("button", { name: /RAG/ }).first().waitFor();
+  await templateGrid.getByRole("searchbox").fill("");
+  await templateGrid.getByRole("button", { name: "All", exact: true }).click();
+  await ownerPage.screenshot({ path: join(folder, "05-templates.png") });
+  await ownerPage.keyboard.press("Escape");
+  await templateGrid.waitFor({ state: "hidden" });
+  await ownerPage.getByRole("button", { name: "Back to document" }).click();
+
+  let guestSocket;
+  await guestPage.routeWebSocket((url) => url.pathname.startsWith("/collab/"), (socket) => {
+    socket.connectToServer();
+    guestSocket = socket;
+  });
+  await guestPage.reload();
+  await guestPage.getByText("Saved", { exact: true }).waitFor();
+  await guestCtx.setOffline(true);
+  await guestSocket.close({ code: 1001, reason: "Verification network interruption" });
+  await guestPage.getByText("Offline", { exact: true }).waitFor();
+  await guestCtx.setOffline(false);
+  await guestPage.getByText("Saved", { exact: true }).waitFor({ timeout: 20000 });
+  await guestPage.reload();
+  assert.equal(await guestPage.getByLabel("Document body").getAttribute("contenteditable"), "true");
+  await guestPage.getByText("Saved", { exact: true }).waitFor();
+  console.log("PASS named guest caret, saved guest name reuse, lazy searchable templates and offline recovery.");
+
   // 15. Voice connectivity (join while writing, stay connected into diagram, mute/unmute, leave)
   if (env.LIVEKIT_URL && env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET) {
     stage = "voice connectivity across writing and diagram";
@@ -302,6 +409,10 @@ try {
   );
   const viewerUrl = await ownerPage.getByLabel("Shareable link").inputValue();
   await ownerPage.getByRole("button", { name: "Close share dialog" }).click();
+  await ownerPage.getByRole("button", { name: "Share", exact: true }).click();
+  await permission.waitFor();
+  assert.equal(await permission.inputValue(), "viewer");
+  await ownerPage.getByRole("button", { name: "Close share dialog" }).click();
 
   // Guest 1 (from old link) should now be revoked
   await guestPage.getByText("Access changed", { exact: true }).first().waitFor({ timeout: 20000 });
@@ -314,9 +425,17 @@ try {
   });
   const viewerPage = await viewerCtx.newPage();
   await viewerPage.goto(`${baseOrigin}${new URL(viewerUrl).pathname}`);
-  await viewerPage.getByLabel("Document body").waitFor({ timeout: 20000 });
+  await viewerPage.getByLabel("Your name").fill("Casey");
+  await viewerPage.screenshot({ path: join(folder, "06-guest-mobile.png"), animations: "disabled" });
+  await viewerPage.getByRole("button", { name: "Join document" }).click();
+  await viewerPage.getByLabel("Document body").waitFor({ timeout: 45000 });
+  const viewerMembers = await admin.schema("writerflow").from("document_members")
+    .select("user_id").eq("document_id", documentId);
+  for (const member of viewerMembers.data ?? []) guestUserIds.push(member.user_id);
   assert.equal(await viewerPage.getByLabel("Document body").getAttribute("contenteditable"), "false");
   assert.equal(await viewerPage.locator(".format-bar").count(), 0);
+  assert.equal(await viewerPage.getByLabel("Document title").getAttribute("readonly"), "");
+  assert.ok(await viewerPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await viewerPage.screenshot({ path: join(folder, "06-viewer-mobile.png") });
 
   // Verify mobile diagram view for owner (reusing persisted owner session)
@@ -327,7 +446,13 @@ try {
     storageState: await ownerCtx.storageState()
   });
   const mobileOwnerPage = await mobileOwnerCtx.newPage();
-  await mobileOwnerPage.goto(`${baseOrigin}/documents/${documentId}`);
+  mobileOwnerPage.on("pageerror", (error) => console.error("Mobile pageerror:", error.message));
+  await mobileOwnerPage.goto(baseOrigin);
+  await mobileOwnerPage.getByRole("link", { name: /^System design journal Edited/ }).click();
+  await mobileOwnerPage.getByRole("button", { name: "Share", exact: true }).click();
+  await mobileOwnerPage.getByLabel("Shareable link").waitFor();
+  await mobileOwnerPage.screenshot({ path: join(folder, "07-share-mobile.png") });
+  await mobileOwnerPage.getByRole("button", { name: "Close share dialog" }).click();
   await mobileOwnerPage.getByRole("button", { name: "Edit diagram" }).first().click();
   await mobileOwnerPage.locator(".diagram-workspace").waitFor({ timeout: 10000 });
   assert.ok(
@@ -335,13 +460,23 @@ try {
     "No horizontal overflow on mobile"
   );
   await mobileOwnerPage.screenshot({ path: join(folder, "07-diagram-mobile.png") });
-  console.log("PASS 12-13 & 16: Viewer read-only enforcement & desktop/mobile layouts verified.");
+  await mobileOwnerPage.getByRole("button", { name: "Templates", exact: true }).click();
+  const mobileTemplates = mobileOwnerPage.getByRole("dialog", { name: "Diagram templates" });
+  await mobileTemplates.locator(".template-thumb > svg").first().waitFor();
+  await mobileOwnerPage.screenshot({ path: join(folder, "07-templates-mobile.png") });
+  await mobileTemplates.getByRole("searchbox").fill("Basic RAG");
+  const priorNodes = await mobileOwnerPage.locator(".react-flow__node").count();
+  stage = "insert a template on mobile";
+  await mobileTemplates.getByRole("button", { name: "Basic RAG", exact: true }).tap();
+  await mobileTemplates.waitFor({ state: "hidden" });
+  assert.ok(await mobileOwnerPage.locator(".react-flow__node").count() > priorNodes);
+  console.log("PASS 12-13 & 16: Viewer permissions, mobile layouts and template insertion verified.");
 
   // 14. Disable sharing and verify link-based access is revoked
   stage = "disable sharing and verify revocation";
   await ownerPage.getByRole("button", { name: "Share", exact: true }).click();
-  await ownerPage.getByRole("switch").click();
-  await ownerPage.getByText("Disabled", { exact: true }).waitFor({ timeout: 5000 });
+  await ownerPage.getByRole("button", { name: "Disable link" }).click();
+  await ownerPage.getByText("Link access is off", { exact: true }).waitFor({ timeout: 5000 });
   await ownerPage.getByRole("button", { name: "Close share dialog" }).click();
 
   await viewerPage.getByText("Access changed", { exact: true }).first().waitFor({ timeout: 20000 });
@@ -350,6 +485,8 @@ try {
   const blockedCtx = await browser.newContext();
   const blockedPage = await blockedCtx.newPage();
   await blockedPage.goto(`${baseOrigin}${new URL(viewerUrl).pathname}`);
+  await blockedPage.getByLabel("Your name").fill("Blocked guest");
+  await blockedPage.getByRole("button", { name: "Join document" }).click();
   await blockedPage.getByRole("heading", { name: "Link unavailable" }).waitFor({ timeout: 15000 });
   console.log("PASS 14: Sharing disabled & all link-based access revoked immediately.");
 
@@ -364,10 +501,21 @@ try {
   console.log(`ALL BROWSER CHECKS PASSED. Screenshots saved at: ${folder}`);
 } catch (err) {
   console.error(`FAIL at stage "${stage}":`, err);
+  for (const [name, page] of [["owner", ownerPage], ["guest", guestPage]]) {
+    if (!page) continue;
+    const alerts = await page.getByRole("alert").allTextContents().catch(() => []);
+    const status = await page.getByRole("status").allTextContents().catch(() => []);
+    if (alerts.length || status.length) console.error(`${name} alerts/status:`, alerts, status);
+    await page.screenshot({ path: join(folder, `failure-${name}.png`) }).catch(() => undefined);
+  }
+  console.error(`Screenshots saved at: ${folder}`);
   process.exitCode = 1;
 } finally {
   await browser.close();
   if (documentId) {
+    const { data: members } = await admin.schema("writerflow").from("document_members")
+      .select("user_id").eq("document_id", documentId);
+    for (const member of members ?? []) guestUserIds.push(member.user_id);
     await admin.schema("writerflow").from("documents").delete().eq("id", documentId);
   }
   for (const gid of new Set(guestUserIds)) {

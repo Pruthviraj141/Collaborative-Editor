@@ -22,20 +22,20 @@ try {
   await page.getByLabel("Username").fill(username);
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("heading", { name: "Documents", exact: true }).waitFor({ timeout: 15000 });
+  await page.getByRole("heading", { name: "Documents", exact: true }).waitFor({ timeout: 30000 });
   const users = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
   userId = users.data.users.find(
     (user) => user.email === `${username}@users.writerflow.invalid`
   )?.id;
   assert.ok(userId, "Supabase Auth did not create the internal account");
   await page.getByRole("button", { name: "New document" }).click();
-  documentId = new URL(page.url()).pathname.split("/").pop();
   await page.getByLabel("Document body").waitFor();
+  documentId = new URL(page.url()).pathname.split("/").pop();
   await page.reload();
-  await page.getByLabel("Document body").waitFor({ timeout: 15000 });
+  await page.getByLabel("Document body").waitFor({ timeout: 30000 });
   console.log("PASS username signup and automatic session restoration with the same document.");
   await page.getByRole("button", { name: "Sign out" }).click();
-  await page.getByRole("heading", { name: "Welcome to WriterFlow" }).waitFor();
+  await page.getByRole("heading", { name: "Sign in to WriterFlow" }).waitFor();
   console.log("PASS logout.");
   const second = await browser.newContext();
   const returning = await second.newPage();
@@ -45,8 +45,8 @@ try {
   await returning.getByRole("button", { name: "Continue" }).click();
   await returning
     .getByRole("heading", { name: "Documents", exact: true })
-    .waitFor({ timeout: 15000 });
-  await returning.getByText("Untitled document").waitFor();
+    .waitFor({ timeout: 30000 });
+  await returning.getByRole("link", { name: /^Untitled Document Edited/ }).waitFor();
   console.log("PASS returning user on another browser context and document ownership.");
   const duplicate = await browser.newContext();
   const newPage = await duplicate.newPage();

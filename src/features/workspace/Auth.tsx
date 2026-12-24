@@ -1,8 +1,66 @@
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { PencilLine } from "lucide-react";
+import {
+  ArrowRight,
+  Box,
+  Columns2,
+  Database,
+  FileText,
+  GitBranch,
+  MousePointer2
+} from "lucide-react";
+import { BrandMark } from "./WorkspaceStatus";
+import "./auth.css";
 
-export default function Auth({ client }: { client: SupabaseClient | null }) {
+function WorkspacePreview() {
+  return (
+    <div className="landing-preview" aria-hidden="true">
+      <div className="landing-preview-bar">
+        <Columns2 size={15} /> <span>Workspace</span> <span className="preview-divider">/</span>{" "}
+        System notes
+        <div className="preview-avatars">
+          <span>JL</span>
+          <span>AM</span>
+        </div>
+      </div>
+      <div className="landing-preview-content">
+        <div className="preview-label">
+          <FileText size={14} /> Design notes
+        </div>
+        <div className="preview-title">System overview</div>
+        <p>
+          Requests enter through the API, then flow to storage.
+          <span className="preview-caret" />
+        </p>
+        <div className="preview-diagram">
+          <span>
+            <Box size={15} /> Client
+          </span>
+          <i />
+          <span>
+            <GitBranch size={15} /> API
+          </span>
+          <i />
+          <span>
+            <Database size={15} /> Storage
+          </span>
+        </div>
+        <div className="preview-cursor">
+          <MousePointer2 size={16} fill="currentColor" />
+          <span>Alex</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function Auth({
+  client,
+  theme
+}: {
+  client: SupabaseClient | null;
+  theme: ReactNode;
+}) {
   const [create, setCreate] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -38,28 +96,25 @@ export default function Auth({ client }: { client: SupabaseClient | null }) {
   }
   return (
     <main className="auth-layout">
-      <aside className="auth-side">
+      <header className="entry-header">
         <div className="brand">
-          <PencilLine size={20} /> WriterFlow
+          <BrandMark /> WriterFlow
         </div>
-        <div className="auth-illustration" aria-hidden="true">
-          <span className="sheet-caption">DESIGN NOTES</span>
-          <span className="sheet-title">System overview</span>
-          <span className="sheet-line" />
-          <span className="sheet-line short" />
-          <div className="sheet-canvas">
-            <span>Client</span>
-            <i />
-            <span>Service</span>
-          </div>
+        {theme}
+      </header>
+      <section className="auth-story">
+        <div className="auth-intro">
+          <h1>
+            Write and diagram{" "}
+            <br />
+            together.
+          </h1>
+          <p>Keep your notes, architecture diagrams, and team conversations in one workspace.</p>
         </div>
-        <p>Write, diagram, and talk with your team in one workspace.</p>
-      </aside>
-      <div className="auth-form">
-        <div className="brand auth-mobile">
-          <PencilLine size={20} /> WriterFlow
-        </div>
-        <h1>Welcome to WriterFlow</h1>
+        <WorkspacePreview />
+      </section>
+      <section className="auth-form">
+        <h2>{create ? "Create your account" : "Sign in to WriterFlow"}</h2>
         <div className="auth-choice" role="group" aria-label="Account action">
           <button
             type="button"
@@ -107,12 +162,18 @@ export default function Auth({ client }: { client: SupabaseClient | null }) {
             />
           </label>
           <button className="primary" disabled={!client || busy}>
-            {busy ? "Please wait…" : "Continue"}
+            {busy ? (
+              "Please wait…"
+            ) : (
+              <>
+                Continue <ArrowRight size={16} />
+              </>
+            )}
           </button>
         </form>
         {!client && <p role="alert">Authentication is not configured.</p>}
         {error && <p role="alert">{error}</p>}
-      </div>
+      </section>
     </main>
   );
 }

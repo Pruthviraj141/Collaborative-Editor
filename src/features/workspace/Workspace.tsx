@@ -1,23 +1,13 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
-import {
-  Archive,
-  FileText,
-  FolderOpen,
-  LogOut,
-  Moon,
-  PencilLine,
-  PanelLeft,
-  Plus,
-  Search,
-  Sun,
-  Users
-} from "lucide-react";
+import { ArrowUpRight, FileText, LogOut, Moon, PanelLeft, Plus, Search, Sun } from "lucide-react";
 import { publicEnvironment } from "../../lib/environment";
 import { createBrowserDatabase } from "../../lib/supabase";
 import { errorMessage, request, type Api, type DocumentRow } from "../../lib/api";
-import Auth from "./Auth";
+import GuestEntry, { guestNameKey, guestNameLimit } from "./GuestEntry";
+import WorkspaceStatus, { BrandMark, ProgressMark } from "./WorkspaceStatus";
 
+const Auth = lazy(() => import("./Auth"));
 const Editor = lazy(() => import("../editor/DocumentEditor"));
 const { VITE_SUPABASE_URL: url, VITE_SUPABASE_PUBLISHABLE_KEY: key } = publicEnvironment;
 const client = url && key ? createBrowserDatabase(url, key) : null;
@@ -26,19 +16,42 @@ export default function Workspace() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(!client);
   const [pathname, setPathname] = useState(location.pathname);
-  const [dark, setDark] = useState(() => localStorage.getItem("writerflow:theme") === "dark");
+  const [dark, setDark] = useState(
+    () =>
+      localStorage.getItem("writerflow:theme") === "dark" ||
+      (!localStorage.getItem("writerflow:theme") &&
+        matchMedia("(prefers-color-scheme: dark)").matches)
+  );
   const [rows, setRows] = useState<DocumentRow[]>([]);
   const [sidebar, setSidebar] = useState(false);
-  const [filter, setFilter] = useState("Recent");
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   const [shareError, setShareError] = useState("");
-  const [redeeming, setRedeeming] = useState(false);
+  const [shareAttempt, setShareAttempt] = useState(0);
+  const [joinedToken, setJoinedToken] = useState<string>();
+  const [guestName, setGuestName] = useState(() => {
+    try {
+      return localStorage.getItem(guestNameKey)?.trim().slice(0, guestNameLimit) ?? "";
+    } catch {
+      return "";
+    }
+  });
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const id = /^\/documents\/([^/]+)$/.exec(pathname)?.[1];
   const shareToken = /^\/s\/([^/]+)$/.exec(pathname)?.[1];
+  const isGuest = Boolean(session?.user.user_metadata?.is_guest);
+  const needsGuestName = Boolean(shareToken && joinedToken !== shareToken && (!session || isGuest));
+  const accessToken = useRef(session?.access_token);
+  useEffect(() => {
+    accessToken.current = session?.access_token;
+  }, [session?.access_token]);
+
+  const updateRow = useCallback((documentId: string, title: string) => {
+    setRows((current) => current.map((row) => (row.id === documentId ? { ...row, title } : row)));
+  }, []);
+
   const invite = new URLSearchParams(location.search).get("invite");
 
   useEffect(() => {
@@ -67,18 +80,15 @@ export default function Workspace() {
     setPathname(path);
   }, []);
 
-  // Automatically redeem /s/:token links without requiring registration or login
+  // The display name is browser-local. Only the server redeems the access token.
   useEffect(() => {
-    if (!ready || !shareToken || !client) return;
+    if (!ready || !shareToken || !client || needsGuestName) return;
     let active = true;
-    setRedeeming(true);
     setShareError("");
     void (async () => {
       try {
         const headers: Record<string, string> = { "Content-Type": "application/json" };
-        if (session?.access_token) {
-          headers.Authorization = `Bearer ${session.access_token}`;
-        }
+        if (accessToken.current) headers.Authorization = `Bearer ${accessToken.current}`;
         const response = await fetch("/api/share/redeem", {
           method: "POST",
           headers,
@@ -90,6 +100,7 @@ export default function Workspace() {
           access_token?: string;
           refresh_token?: string;
         };
+        if (!active) return;
         if (!response.ok || !data.documentId) {
           throw new Error(data.error ?? "This share link is invalid or has been disabled.");
         }
@@ -105,14 +116,12 @@ export default function Workspace() {
         }
       } catch (err) {
         if (active) setShareError(errorMessage(err));
-      } finally {
-        if (active) setRedeeming(false);
       }
     })();
     return () => {
       active = false;
     };
-  }, [ready, shareToken, session?.access_token, go]);
+  }, [ready, shareToken, needsGuestName, shareAttempt, go]);
 
   const api: Api = useCallback(
     (path, method, body) => {
@@ -144,7 +153,7 @@ export default function Workspace() {
     if (busy) return;
     setBusy(true);
     try {
-      const result = await api<{ id: string }>("", "POST", { title: "Untitled document" });
+      const result = await api<{ id: string }>("", "POST", { title: "Untitled Document" });
       go(`/documents/${result.id}`);
     } catch (err) {
       setError(errorMessage(err));
@@ -165,56 +174,78 @@ export default function Workspace() {
     }
   }
 
-  if (!ready) return <main className="loading">Opening WriterFlow…</main>;
-
-  if (shareToken) {
-    if (shareError) {
-      return (
-        <main className="loading-screen">
-          <div className="loading-card">
-            <div className="brand" style={{ marginBottom: 12 }}>
-              <PencilLine size={20} /> WriterFlow
-            </div>
-            <h2>Link unavailable</h2>
-            <p role="alert">{shareError}</p>
-            <button type="button" className="primary" onClick={() => go("/", true)}>
-              Go to WriterFlow
-            </button>
-          </div>
-        </main>
-      );
-    }
-    return (
-      <main className="loading-screen">
-        <div className="loading-card">
-          <div className="brand" style={{ marginBottom: 12 }}>
-            <PencilLine size={20} /> WriterFlow
-          </div>
-          <p role="status">{redeeming ? "Opening shared document…" : "Connecting…"}</p>
-        </div>
-      </main>
-    );
-  }
-
-  if (!session) return <Auth client={client} />;
-
-  const isGuest = Boolean(session.user.user_metadata?.is_guest);
-  const filtered = rows.filter(
-    (row) =>
-      (filter === "Archived" ? row.archived_at : !row.archived_at) &&
-      (filter !== "Shared" || row.owner_id !== session.user.id) &&
-      row.title.toLowerCase().includes(query.toLowerCase())
-  );
-
   const theme = (
     <button
       type="button"
       className="icon-button"
       aria-label={dark ? "Use light theme" : "Use dark theme"}
-      onClick={() => setDark(!dark)}
+      onClick={() => setDark((value) => !value)}
     >
       {dark ? <Sun size={18} /> : <Moon size={18} />}
     </button>
+  );
+
+  if (!ready) return <WorkspaceStatus message="Opening WriterFlow…" />;
+
+  if (shareToken) {
+    if (!client || (shareError && !needsGuestName)) {
+      return (
+        <WorkspaceStatus
+          heading="Link unavailable"
+          message={shareError || "Authentication is not configured."}
+        >
+          <div className="status-actions">
+            <button type="button" onClick={() => go("/", true)}>
+              Go to WriterFlow
+            </button>
+            {client && (
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  setShareError("");
+                  setShareAttempt((attempt) => attempt + 1);
+                }}
+              >
+                Try again
+              </button>
+            )}
+          </div>
+        </WorkspaceStatus>
+      );
+    }
+    if (needsGuestName) {
+      return (
+        <GuestEntry
+          key={shareToken}
+          name={guestName}
+          theme={theme}
+          onJoin={(name) => {
+            try {
+              localStorage.setItem(guestNameKey, name);
+            } catch {
+              // Guests can still join when browser storage is unavailable.
+            }
+            setShareError("");
+            setGuestName(name);
+            setJoinedToken(shareToken);
+          }}
+        />
+      );
+    }
+    return <WorkspaceStatus message="Opening shared document…" />;
+  }
+
+  if (!session)
+    return (
+      <Suspense fallback={<WorkspaceStatus message="Opening WriterFlow…" />}>
+        <Auth client={client} theme={theme} />
+      </Suspense>
+    );
+
+  const search = query.trim().toLowerCase();
+  const filtered = rows.filter(
+    (row) => !row.archived_at && row.title.toLowerCase().includes(search)
   );
 
   return (
@@ -231,15 +262,15 @@ export default function Workspace() {
             <PanelLeft size={18} />
           </button>
         )}
-        <button
-          type="button"
-          className="brand"
-          onClick={() => {
-            if (!isGuest) go("/");
-          }}
-        >
-          <PencilLine size={19} /> WriterFlow
-        </button>
+        {isGuest ? (
+          <span className="brand">
+            <BrandMark /> WriterFlow
+          </span>
+        ) : (
+          <button type="button" className="brand" onClick={() => go("/")}>
+            <BrandMark /> WriterFlow
+          </button>
+        )}
         <div className="topbar-actions">
           {theme}
           {!isGuest && (
@@ -299,64 +330,43 @@ export default function Workspace() {
               )}
             </aside>
           )}
-          <Suspense fallback={<p className="loading">Opening document…</p>}>
-            <Editor key={`${session.user.id}:${id}`} id={id} session={session} api={api} go={go} />
+          <Suspense fallback={<WorkspaceStatus message="Opening document…" />}>
+            <Editor
+              key={`${session.user.id}:${id}`}
+              id={id}
+              session={session}
+              api={api}
+              go={go}
+              guestName={isGuest ? guestName : undefined}
+              onTitleChange={updateRow}
+            />
           </Suspense>
         </div>
       ) : (
-        <div className="dashboard">
-          <aside className="library-nav" aria-label="Document filters">
-            <p>Workspace</p>
-            {[
-              ["Recent", FolderOpen],
-              ["Shared", Users],
-              ["Archived", Archive]
-            ].map(([label, Icon]) => {
-              const name = label as string;
-              const Glyph = Icon as typeof Archive;
-              return (
-                <button
-                  key={name}
-                  type="button"
-                  aria-pressed={filter === name}
-                  onClick={() => setFilter(name)}
-                >
-                  <Glyph size={17} /> {name}
-                </button>
-              );
-            })}
-          </aside>
-          <main className="library">
-            <div className="library-heading">
-              <div>
-                <p className="eyebrow">{isGuest ? "GUEST WORKSPACE" : "YOUR WORKSPACE"}</p>
-                <h1>
-                  {filter === "Recent"
-                    ? "Documents"
-                    : filter === "Shared"
-                      ? "Shared with you"
-                      : "Archive"}
-                </h1>
-              </div>
-              {!isGuest && (
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={() => void create()}
-                  disabled={busy}
-                >
-                  <Plus size={17} /> New document
-                </button>
-              )}
-            </div>
-            {invite && !isGuest && (
-              <div className="notice">
-                <p>You have a document invitation for this account.</p>
-                <button type="button" disabled={busy} onClick={() => void accept()}>
-                  Accept invitation
-                </button>
-              </div>
+        <main className="library">
+          <div className="library-heading">
+            <h1>Documents</h1>
+            {!isGuest && (
+              <button
+                type="button"
+                className="primary"
+                onClick={() => void create()}
+                disabled={busy}
+              >
+                <Plus size={17} /> New document
+              </button>
             )}
+          </div>
+          {invite && !isGuest && (
+            <div className="notice">
+              <p>You have a document invitation for this account.</p>
+              <button type="button" disabled={busy} onClick={() => void accept()}>
+                Accept invitation
+              </button>
+            </div>
+          )}
+          <div className="library-controls">
+            <h2>Recent</h2>
             <label className="search">
               <Search size={17} />
               <input
@@ -367,51 +377,87 @@ export default function Workspace() {
                 onChange={(event) => setQuery(event.target.value)}
               />
             </label>
-            {error && (
-              <div className="notice" role="alert">
-                {error}{" "}
-                <button type="button" onClick={() => void refresh()}>
-                  Try again
+          </div>
+          {error && (
+            <div className="notice" role="alert">
+              {error}
+              <button type="button" onClick={() => void refresh()}>
+                Try again
+              </button>
+            </div>
+          )}
+          {loading && !rows.length && (
+            <p className="library-status" role="status">
+              <ProgressMark /> Loading documents…
+            </p>
+          )}
+          {!loading && !error && !filtered.length && (
+            <div className="library-empty">
+              <span className="file-icon">
+                <FileText size={22} />
+              </span>
+              <h3>{search ? "No matching documents" : "No recent documents"}</h3>
+              <p>
+                {search
+                  ? "Try another title."
+                  : isGuest
+                    ? "Documents shared with you will appear here."
+                    : "Start with a blank document to write or sketch."}
+              </p>
+              {search && (
+                <button type="button" onClick={() => setQuery("")}>
+                  Clear search
                 </button>
-              </div>
-            )}
-            {loading && <p role="status">Loading documents…</p>}
-            {!loading && !error && !filtered.length && (
-              <div className="empty">
-                <FileText size={27} />
-                <h2>{query ? "No matching documents" : "No documents here yet"}</h2>
-                <p>
-                  {filter === "Recent" && !query && !isGuest
-                    ? "Create a document to start writing or diagramming."
-                    : "Documents shared with you will appear here."}
-                </p>
-              </div>
-            )}
-            <ul className="document-list">
-              {filtered.map((row) => (
-                <li key={row.id}>
-                  <button type="button" onClick={() => go(`/documents/${row.id}`)}>
-                    <span className="file-icon">
-                      <FileText size={19} />
-                    </span>
-                    <span>
-                      {row.title}
-                      <small>
-                        {row.owner_id === session.user.id ? "Personal document" : "Shared document"}
-                      </small>
-                    </span>
+              )}
+            </div>
+          )}
+          <ul className="document-grid">
+            {filtered.map((row) => (
+              <li key={row.id}>
+                <a
+                  className="document-card"
+                  href={`/documents/${row.id}`}
+                  onClick={(event) => {
+                    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    go(`/documents/${row.id}`);
+                  }}
+                >
+                  <div className="document-thumbnail" aria-hidden="true">
+                    <div className="thumbnail-paper">
+                      <FileText size={16} />
+                      <span>{row.title}</span>
+                      <i />
+                      <i />
+                      <i />
+                    </div>
+                  </div>
+                  <div className="document-card-copy">
+                    <strong title={row.title}>{row.title}</strong>
                     <time dateTime={row.updated_at}>
+                      Edited{" "}
                       {new Date(row.updated_at).toLocaleDateString(undefined, {
                         month: "short",
-                        day: "numeric"
+                        day: "numeric",
+                        year: "numeric"
                       })}
                     </time>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </main>
-        </div>
+                  </div>
+                </a>
+                <a
+                  className="document-open"
+                  href={`/documents/${row.id}`}
+                  target="_blank"
+                  rel="noopener"
+                  aria-label={`Open ${row.title} in a new tab`}
+                  title="Open in a new tab"
+                >
+                  <ArrowUpRight size={16} />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </main>
       )}
     </div>
   );

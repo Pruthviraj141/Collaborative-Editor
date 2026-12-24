@@ -1,7 +1,7 @@
 # User flows
 
-1. Sign in -> recent/shared documents -> create -> authorized room load -> edit -> durable Saved -> reopen with same content.
-2. Owner Share -> invite email/role -> recipient accepts authenticated matching identity -> document appears under Shared -> role enforced server-side.
+1. Sign in -> Recent documents -> create -> authorized room load -> edit -> durable Saved -> reopen with same content.
+2. Owner Share -> choose invite username and role -> recipient accepts while signed in -> active document appears in Recent. For public links, choose Can edit or Can view -> guest enters a display name -> the existing link redemption grants the server-authorized role.
 3. Insert diagram -> select template -> fullscreen editing -> commit graph changes -> static preview updates -> other users observe same graph.
 4. AI prompt -> authorized generation -> validated preview -> apply transaction or cancel -> durable save.
 5. Join voice -> token authorization -> microphone request -> room connection -> mute/speak/leave -> microphone released.

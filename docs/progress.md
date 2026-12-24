@@ -1,5 +1,11 @@
 # Progress
 
+## Final frontend refinement
+
+The signed-out experience has a responsive, CSS-animated writing and diagram preview. Recent is the only dashboard view and includes active documents shared with the account. The editor uses its existing metadata endpoint for header renames. New public links default to Can edit, while existing links retain their stored permission. Guests can reuse a browser-local name for collaboration presence. Opening and reconnecting use the current application and provider states. The template gallery loads its original previews as they approach the visible grid.
+
+Verified in Chrome at 1440px, 768px, and 390px, with isolated owner and guest contexts. The browser journey covered real sign-in, document creation, title persistence and dashboard search, editable and viewer links, named cursors, live text and diagram changes, WebSocket recovery, template insertion, LiveKit across editor views, and link revocation. Unit, workerd, integration, and Playwright tests passed. Separate development checks verified two-way synthetic LiveKit audio and authenticated Groq diagram generation. Human microphone quality and input latency were not benchmarked. See [production bundle measurements](performance.md#final-frontend-refinement).
+
 ## Phase 1.5 — Lightweight product refinement
 
 Refined WriterFlow without rebuilding or adding backend services/dependencies (and removed unused `clsx` and `tailwind-merge`). See [PHASE-1.5-REPORT.md](../PHASE-1.5-REPORT.md) for bundle deltas, verification results, and Phase 2 readiness.

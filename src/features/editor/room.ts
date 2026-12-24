@@ -32,6 +32,7 @@ export function connectRoom({
     ? null
     : new IndexeddbPersistence(`writerflow:${userId}:${id}:${epoch}`, doc);
   let connected = false;
+  let retrying = false;
   let synchronized = false;
   let disposed = false;
   let probe: string | undefined;
@@ -66,11 +67,16 @@ export function connectRoom({
       if (connected) {
         onSyncCheck?.();
       } else {
+        if (network === "disconnected") retrying = true;
         synchronized = false;
         probe = undefined;
         clearTimeout(timer);
         clearTimeout(timeout);
-        if (!deniedCurrent) status(navigator.onLine ? "Reconnecting…" : "Offline");
+        if (!deniedCurrent) {
+          status(
+            !navigator.onLine ? "Offline" : retrying ? "Reconnecting…" : "Connecting to collaborators…"
+          );
+        }
       }
     },
     onSynced: ({ state }) => {

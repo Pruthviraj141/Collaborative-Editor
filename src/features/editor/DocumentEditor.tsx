@@ -57,6 +57,8 @@ import { appendGraph, useDiagramTitle, useGraph } from "../diagrams/model";
 import Preview from "../diagrams/Preview";
 import History from "./History";
 import ShareModal from "./ShareModal";
+import DocumentTitle from "./DocumentTitle";
+import WorkspaceStatus, { ProgressMark } from "../workspace/WorkspaceStatus";
 import { connectRoom } from "./room";
 
 const DiagramEditor = lazy(() => import("../diagrams/DiagramEditor"));
@@ -73,7 +75,7 @@ const USER_COLORS = [
   "#4338ca"
 ];
 
-function userIdentityFromSession(session: Session) {
+function userIdentityFromSession(session: Session, guestName?: string) {
   const meta = session.user.user_metadata ?? {};
   const rawName =
     typeof meta.display_name === "string"
@@ -84,7 +86,7 @@ function userIdentityFromSession(session: Session) {
   const hash = [...session.user.id].reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
   const color =
     typeof meta.color === "string" ? meta.color : USER_COLORS[hash % USER_COLORS.length]!;
-  return { name: rawName.slice(0, 28), color };
+  return { name: guestName || rawName.slice(0, 28), color };
 }
 
 function DiagramBlock({ node, extension, editor }: NodeViewProps) {
@@ -270,21 +272,26 @@ export default function DocumentEditor({
   api,
   id,
   session,
-  go
+  go,
+  guestName,
+  onTitleChange
 }: {
   api: Api;
   id: string;
   session: Session;
   go: (path: string) => void;
+  guestName?: string;
+  onTitleChange: (id: string, title: string) => void;
 }) {
   const [grant, setGrant] = useState<DocumentAccess>();
   const [room, setRoom] = useState<Room>();
-  const [status, setStatus] = useState("Connecting…");
+  const [status, setStatus] = useState("Connecting to collaborators…");
   const [ready, setReady] = useState(false);
   const [denied, setDenied] = useState(false);
   const [error, setError] = useState("");
   const token = useRef(session.access_token);
   const apiRef = useRef(api);
+  const titleRevision = useRef(0);
   useEffect(() => {
     token.current = session.access_token;
     apiRef.current = api;
@@ -292,10 +299,15 @@ export default function DocumentEditor({
 
   const userId = session.user.id;
   const recheckAccess = useCallback(() => {
+    const revision = titleRevision.current;
     void apiRef
       .current<DocumentAccess>(`/${id}`)
       .then((next) => {
-        setGrant(next);
+        setGrant((current) =>
+          current && revision !== titleRevision.current
+            ? { ...next, document: { ...next.document, title: current.document.title } }
+            : next
+        );
         setDenied(false);
       })
       .catch(() => {
@@ -335,17 +347,39 @@ export default function DocumentEditor({
     };
   }, [id, userId, recheckAccess]);
 
-  return grant && room && ready ? (
-    <WritingRoom {...{ id, session, api, go, status, room, grant, denied, token }} />
-  ) : (
-    <main className="loading-screen">
-      <div className="loading-card">
-        <p role={error ? "alert" : "status"}>{error || status}</p>
-        <button type="button" onClick={() => go("/")}>
-          <ArrowLeft size={15} /> Back to documents
-        </button>
-      </div>
-    </main>
+  async function saveTitle(title: string) {
+    await api(`/${id}`, "PATCH", { title });
+    titleRevision.current += 1;
+    setGrant((current) => current && { ...current, document: { ...current.document, title } });
+    onTitleChange(id, title);
+  }
+
+  if (grant && room && ready) {
+    return (
+      <WritingRoom
+        {...{ id, session, api, go, status, room, grant, denied, token, guestName, saveTitle }}
+      />
+    );
+  }
+
+  if (error || denied) {
+    return (
+      <WorkspaceStatus
+        heading="Document unavailable"
+        message={error || "Your access to this document has changed."}
+      >
+        <div className="status-actions">
+          <button type="button" onClick={() => go("/")}>Back to WriterFlow</button>
+          <button type="button" className="primary" onClick={() => location.reload()}>Try again</button>
+        </div>
+      </WorkspaceStatus>
+    );
+  }
+
+  return (
+    <WorkspaceStatus message={grant ? status : "Opening document…"}>
+      <button type="button" onClick={() => go("/")}>Back to WriterFlow</button>
+    </WorkspaceStatus>
   );
 }
 
@@ -367,7 +401,9 @@ function WritingRoom({
   room,
   grant,
   denied,
-  token
+  token,
+  guestName,
+  saveTitle
 }: {
   id: string;
   session: Session;
@@ -378,10 +414,12 @@ function WritingRoom({
   grant: DocumentAccess;
   denied: boolean;
   token: { current: string };
+  guestName?: string;
+  saveTitle: (title: string) => Promise<void>;
 }) {
   const editable = grant.role !== "viewer" && !grant.document.archived_at && !denied;
   const isGuest = Boolean(grant.isGuest || session.user.user_metadata?.is_guest);
-  const identity = useMemo(() => userIdentityFromSession(session), [session]);
+  const identity = useMemo(() => userIdentityFromSession(session, guestName), [session, guestName]);
 
   const [canvas, setCanvas] = useState<string | null>(null);
   const [modal, setModal] = useState<"" | "share" | "history" | "ai">("");
@@ -390,7 +428,6 @@ function WritingRoom({
   const [linkUrl, setLinkUrl] = useState("");
   const [voiceActive, setVoiceActive] = useState(false);
   const [focus, setFocus] = useState(false);
-  const [title, setTitle] = useState(grant.document.title);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [slashState, setSlashState] = useState<{
@@ -409,10 +446,6 @@ function WritingRoom({
   slashRef.current = slashState;
 
   const report = (err: unknown) => setError(errorMessage(err));
-
-  useEffect(() => {
-    setTitle(grant.document.title);
-  }, [grant.document.title]);
 
   const editor = useEditor(
     {
@@ -836,6 +869,7 @@ function WritingRoom({
               {identity.name} · {editable ? "Can edit" : "View only"}
             </span>
           )}
+          <DocumentTitle title={grant.document.title} editable={editable} onSave={saveTitle} />
           <output
             className={`save-badge ${
               status === "Saved"
@@ -846,7 +880,8 @@ function WritingRoom({
             }`}
             aria-live="polite"
           >
-            {status === "Saved" && <Check size={13} />}
+            {status === "Saved" && !denied && <Check size={13} />}
+            {!denied && /^(Connecting|Reconnecting)/.test(status) && <ProgressMark />}
             {denied ? "Access changed" : status}
           </output>
         </div>
@@ -1256,26 +1291,7 @@ function WritingRoom({
       )}
 
       <main className="paper">
-        <input
-          className="document-title"
-          aria-label="Document title"
-          value={title}
-          maxLength={180}
-          readOnly={!editable}
-          onChange={(event) => setTitle(event.target.value)}
-          onBlur={() => {
-            if (editable && title.trim() && title.trim() !== grant.document.title) {
-              void api(`/${id}`, "PATCH", { title: title.trim() }).catch(report);
-            }
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.currentTarget.blur();
-              editor.commands.focus();
-            }
-          }}
-        />
-        <h1 className="print-title">{title}</h1>
+        <h1 className="print-title">{grant.document.title}</h1>
 
         {editable && (
           <BubbleMenu editor={editor} className="selection-toolbar">
