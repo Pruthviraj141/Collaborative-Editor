@@ -49,7 +49,7 @@ type ToolDef = {
 };
 
 const PRIMARY_TOOLS: readonly ToolDef[] = [
-  { tool: "hand", label: "Hand (pan)", shortcut: "H", icon: Hand },
+  { tool: "hand", label: "Hand (pan)", shortcut: "Shift", icon: Hand },
   { tool: "select", label: "Select", shortcut: "V", icon: MousePointer2, separatorBefore: true },
   { tool: "rectangle", label: "Rectangle", shortcut: "R", icon: Square, draggableShape: "rectangle" },
   {
@@ -85,7 +85,10 @@ const ARCH_SHAPES: readonly {
 ];
 
 export const TOOL_SHORTCUTS: ReadonlyMap<string, DiagramTool> = new Map(
-  PRIMARY_TOOLS.map((item) => [item.shortcut.toLowerCase(), item.tool])
+  PRIMARY_TOOLS.map((item) => [
+    item.tool === "hand" ? "shift" : item.shortcut.toLowerCase(),
+    item.tool
+  ])
 );
 
 export const DiagramToolbar = memo(function DiagramToolbar({
@@ -298,7 +301,7 @@ export const DiagramToolbar = memo(function DiagramToolbar({
                 className={`diagram-tool-btn ${activeTool === tool ? "is-active" : ""}`}
                 title={`${label} (${shortcut})${tool === "hand" ? " · Space + drag for temporary pan" : draggableShape ? " · Click or drag to canvas" : ""}`}
                 aria-label={`${label}, shortcut ${shortcut}`}
-                aria-keyshortcuts={shortcut.toLowerCase()}
+                aria-keyshortcuts={tool === "hand" ? "Shift" : shortcut.toLowerCase()}
                 aria-pressed={activeTool === tool}
                 draggable={Boolean(draggableShape)}
                 onDragStart={(e) => {

@@ -1228,7 +1228,9 @@ function DiagramWorkspace({
         const key = e.key.toLowerCase();
 
         if (!mod && !e.altKey) {
-          const shortcutTool = TOOL_SHORTCUTS.get(key);
+          const shortcutTool = TOOL_SHORTCUTS.get(
+            e.key === "Shift" ? "shift" : e.shiftKey ? `shift+${key}` : key
+          );
           if (shortcutTool && (editable || shortcutTool === "hand" || shortcutTool === "select")) {
             e.preventDefault();
             setTool(shortcutTool);
