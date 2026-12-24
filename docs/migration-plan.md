@@ -1,0 +1,9 @@
+# Legacy migration and recovery
+
+Recovery point: original committed application `d7e15b1c9c676b2ccfba0824b86d6e2f7b61b106`; original worktree and uncommitted README preserved. Legacy migrations remain recovery evidence. Never run old and v2 migrations blindly against the same production schema. Phase 0 prepares isolated development migration only.
+
+Phase 2 cutover: take verified database/auth/storage backups; inventory rows/assets/version snapshots; temporarily freeze legacy mutation paths; export each `document_yjs_state` plus documents metadata and legacy scenes; retain raw bytes and checksums. Decode Yjs with compatible runtime and prefer it over stale documents.content. Only use HTML when no authoritative Yjs state exists and flag provenance. Validate owner IDs and reconstruct memberships conservatively; never perpetuate legacy public access by default.
+
+For each Excalidraw scene preserve original immutable JSON and files before conversion. Map rectangles/ellipses/diamonds/text/images and supported arrows with original IDs/geometry; resolve bound endpoints to React Flow handles; preserve text, rotation metadata and asset mapping. Unsupported freehand/groups/bindings/styles produce a conversion report plus static preview and downloadable original, never silent omission. Keep attached assets with original checksums and licensing metadata.
+
+Import new document metadata then assets then one DO checkpoint at a new content epoch. Compare text/node/edge/asset counts and render samples. Migrate historical versions separately. Pilot isolated copies before user cutover. Rollback routes traffic to preserved legacy deployment and restores pre-cutover data only under an explicit freeze/reconciliation plan; do not merge writes from two active authorities. Rehearse restore and user-visible conversion notices before production.

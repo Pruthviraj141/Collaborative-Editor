@@ -1,0 +1,13 @@
+# Documentation-only endpoints. Project must be trusted and Codex restarted.
+[mcp_servers.cloudflare_docs]
+url = "https://docs.mcp.cloudflare.com/mcp"
+
+[mcp_servers.livekit_docs]
+url = "https://docs.livekit.io/mcp/"
+
+# Supabase MCP for the explicitly supplied development project. OAuth login is
+# required before this server can be used. This project ref differs from the
+# Supabase URL currently present in local app env; confirm project identity
+# before using database tools.
+[mcp_servers.supabase]
+url = "https://mcp.supabase.com/mcp?project_ref=ppfponykzvitdjifjasi&features=docs%2Caccount%2Cdatabase%2Cdebugging%2Cdevelopment%2Cfunctions%2Cbranching%2Cfeedback%2Cnotebooks&skip_elicitations=execute_sql%2Capply_migration%2Crun_notebook%2Cdelete_notebook"

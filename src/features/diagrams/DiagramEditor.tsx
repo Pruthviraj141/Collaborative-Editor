@@ -1,0 +1,1764 @@
+import {
+  Background,
+  BackgroundVariant,
+  ConnectionMode,
+  Panel,
+  ReactFlow,
+  ReactFlowProvider,
+  applyEdgeChanges,
+  applyNodeChanges,
+  useNodesInitialized,
+  useReactFlow,
+  useViewport,
+  type Connection,
+  type ConnectionLineComponentProps,
+  type ReactFlowInstance
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+import {
+  Download,
+  Expand,
+  FolderOpen,
+  LayoutTemplate,
+  Layers,
+  Magnet,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Plus,
+  Redo2,
+  Undo2,
+  Upload,
+  X
+} from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent as ReactDragEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode
+} from "react";
+import { UndoManager, type Doc } from "yjs";
+import type { Awareness } from "y-protocols/awareness";
+import { diagram, randomId, setEdge, setNode } from "../../../shared/diagrams";
+import {
+  graph,
+  layout,
+  type GraphEdge,
+  type GraphNode,
+  type ShapeKind
+} from "../../../shared/graph";
+import {
+  DiagramInspector,
+  LayersPanel,
+  type AlignAxis,
+  type DistributeAxis
+} from "./DiagramInspector";
+import {
+  DiagramToolbar,
+  TOOL_SHORTCUTS,
+  type DiagramTool,
+  type PencilSettings
+} from "./DiagramToolbar";
+import Preview, { bounds } from "./Preview";
+import { ShapeNode, type ShapeFlowNode, type ShapeNodeData } from "./ShapeNode";
+import SmartEdge, { type ConnectedEdge } from "./SmartEdge";
+import {
+  computeSmartSnap,
+  connectionPointCount,
+  defaultNodeDimensions,
+  defaultNodeLabel,
+  nodeBounds,
+  pickBestHandlePair,
+  pickNearestHandle,
+  remapEdgeHandlesForNode,
+  type SnapGuide
+} from "./geometry";
+import { appendGraph, useGraph } from "./model";
+
+const nodeTypes = { shape: ShapeNode };
+const edgeTypes = { smart: SmartEdge };
+
+const TEMPLATES = [
+  {
+    name: "System architecture",
+    nodes: [
+      { id: "users", label: "Users", shape: "user" as const },
+      { id: "gateway", label: "API Gateway", shape: "api" as const },
+      { id: "app", label: "Application", shape: "service" as const },
+      { id: "db", label: "Database", shape: "database" as const }
+    ],
+    edges: [
+      { source: "users", target: "gateway", label: "HTTPS" },
+      { source: "gateway", target: "app", label: "REST" },
+      { source: "app", target: "db", label: "SQL" }
+    ]
+  },
+  {
+    name: "Client and server",
+    nodes: [
+      { id: "browser", label: "Browser", shape: "user" as const },
+      { id: "api", label: "API", shape: "service" as const },
+      { id: "database", label: "Database", shape: "database" as const }
+    ],
+    edges: [
+      { source: "browser", target: "api", label: "Request" },
+      { source: "api", target: "database", label: "Query" }
+    ]
+  },
+  {
+    name: "Flowchart",
+    nodes: [
+      { id: "start", label: "Start", shape: "ellipse" as const },
+      { id: "process", label: "Process step", shape: "rounded" as const },
+      { id: "decision", label: "Valid?", shape: "diamond" as const },
+      { id: "finish", label: "Done", shape: "ellipse" as const }
+    ],
+    edges: [
+      { source: "start", target: "process" },
+      { source: "process", target: "decision" },
+      { source: "decision", target: "finish", label: "Yes" }
+    ]
+  },
+  {
+    name: "Event queue",
+    nodes: [
+      { id: "producer", label: "Producer", shape: "service" as const },
+      { id: "queue", label: "Job Queue", shape: "queue" as const },
+      { id: "worker", label: "Worker", shape: "service" as const },
+      { id: "cache", label: "Cache", shape: "cache" as const }
+    ],
+    edges: [
+      { source: "producer", target: "queue", label: "Publish" },
+      { source: "queue", target: "worker", label: "Consume" },
+      { source: "worker", target: "cache", label: "Update" }
+    ]
+  },
+  {
+    name: "RAG pipeline",
+    nodes: [
+      { id: "query", label: "User Query", shape: "user" as const },
+      { id: "retriever", label: "Vector Search", shape: "database" as const },
+      { id: "context", label: "Context Builder", shape: "rounded" as const },
+      { id: "llm", label: "LLM Generator", shape: "cloud" as const }
+    ],
+    edges: [
+      { source: "query", target: "retriever" },
+      { source: "retriever", target: "context" },
+      { source: "context", target: "llm" }
+    ]
+  }
+];
+
+function saveFile(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function LiveConnectionLine({ fromX, fromY, toX, toY }: ConnectionLineComponentProps) {
+  const angle = (Math.atan2(toY - fromY, toX - fromX) * 180) / Math.PI;
+  return (
+    <g>
+      <path
+        d={`M ${fromX} ${fromY} L ${toX} ${toY}`}
+        fill="none"
+        stroke="var(--accent)"
+        strokeWidth={2}
+        strokeDasharray="6 4"
+      />
+      <polygon
+        points="0,0 -10,-5 -10,5"
+        transform={`translate(${toX} ${toY}) rotate(${angle})`}
+        fill="var(--accent)"
+      />
+    </g>
+  );
+}
+
+function InitialFit({ nodeCount }: { nodeCount: number }) {
+  const initialized = useNodesInitialized();
+  const flow = useReactFlow();
+  const hadInitialNodes = useRef(nodeCount > 0);
+  const fitted = useRef(false);
+  useEffect(() => {
+    if (!hadInitialNodes.current || !initialized || fitted.current || nodeCount === 0) return;
+    fitted.current = true;
+    void flow.fitView({ maxZoom: 1.05, padding: 0.22 });
+  }, [flow, initialized, nodeCount]);
+  return null;
+}
+
+function ZoomDisplay() {
+  const { zoom } = useViewport();
+  return <span>{Math.round(zoom * 100)}%</span>;
+}
+
+type DrawingGesture = {
+  pointerId: number;
+  tool: DiagramTool;
+  flowStart: { x: number; y: number };
+  flowEnd: { x: number; y: number };
+  screenStart: { x: number; y: number };
+  screenEnd: { x: number; y: number };
+  constrain: boolean;
+  flowPoints?: { x: number; y: number }[];
+  screenPoints?: { x: number; y: number }[];
+  sourceNodeId?: string;
+  targetNodeId?: string;
+};
+
+function findNodeAtPoint(nodes: GraphNode[], pt: { x: number; y: number }, excludeId?: string) {
+  const sorted = [...nodes].sort((a, b) => (b.layer ?? 0) - (a.layer ?? 0));
+  return sorted.find((node) => {
+    if (node.id === excludeId || node.shape === "line" || node.shape === "freehand") return false;
+    const box = nodeBounds(node);
+    return (
+      pt.x >= box.x - 10 &&
+      pt.x <= box.x + box.width + 10 &&
+      pt.y >= box.y - 10 &&
+      pt.y <= box.y + box.height + 10
+    );
+  });
+}
+
+export default function DiagramEditor(props: {
+  doc: Doc;
+  id: string;
+  editable: boolean;
+  documentId?: string;
+  getToken?: () => string;
+  awareness?: Awareness | null;
+  voiceSlot?: ReactNode;
+  close: () => void;
+}) {
+  return (
+    <ReactFlowProvider>
+      <DiagramWorkspace {...props} />
+    </ReactFlowProvider>
+  );
+}
+
+function DiagramWorkspace({
+  doc,
+  id,
+  editable,
+  documentId,
+  getToken,
+  awareness,
+  voiceSlot,
+  close
+}: {
+  doc: Doc;
+  id: string;
+  editable: boolean;
+  documentId?: string;
+  getToken?: () => string;
+  awareness?: Awareness | null;
+  voiceSlot?: ReactNode;
+  close: () => void;
+}) {
+  const value = useGraph(doc, id);
+  const reactFlow = useReactFlow<ShapeFlowNode, ConnectedEdge>();
+  const flowInstance = useRef<ReactFlowInstance<ShapeFlowNode, ConnectedEdge> | null>(null);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const exportPreviewRef = useRef<HTMLDivElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const [tool, setTool] = useState<DiagramTool>(editable ? "select" : "hand");
+  const [spacePanning, setSpacePanning] = useState(false);
+  const [snap, setSnap] = useState(true);
+  const [layersOpen, setLayersOpen] = useState(false);
+  const [inspectorDismissed, setInspectorDismissed] = useState(false);
+  const [menuOpen, setMenuOpen] = useState<"templates" | "export" | null>(null);
+  const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
+  const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
+  const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [pencilSettings, setPencilSettings] = useState<PencilSettings>({
+    color: "#176451",
+    thickness: 2.5,
+    style: "solid"
+  });
+  const [previewGesture, setPreviewGesture] = useState<DrawingGesture | null>(null);
+  const [hoverTargetNodeId, setHoverTargetNodeId] = useState<string | null>(null);
+  const [guides, setGuides] = useState<SnapGuide[]>([]);
+  const [nodes, setNodes] = useState<ShapeFlowNode[]>([]);
+  const [edges, setEdges] = useState<ConnectedEdge[]>([]);
+  const [remoteCursors, setRemoteCursors] = useState<
+    { clientId: number; x: number; y: number; name: string; color: string }[]
+  >([]);
+
+  const gestureRef = useRef<DrawingGesture | null>(null);
+  const movingIdsRef = useRef(new Set<string>());
+  const originRef = useRef(Symbol("diagram-editor"));
+  const undoRef = useRef<UndoManager | null>(null);
+  const clipboardRef = useRef<{ nodes: GraphNode[]; edges: GraphEdge[] } | null>(null);
+  const cursorThrottleRef = useRef(0);
+
+  const tx = useCallback(
+    (apply: () => void) => {
+      if (!editable) return;
+      doc.transact(apply, originRef.current);
+    },
+    [doc, editable]
+  );
+
+  useEffect(() => {
+    const maps = diagram(doc, id);
+    const manager = new UndoManager([maps.nodes, maps.edges], {
+      trackedOrigins: new Set([originRef.current])
+    });
+    undoRef.current = manager;
+    return () => manager.destroy();
+  }, [doc, id]);
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => document.removeEventListener("fullscreenchange", onFsChange);
+  }, []);
+
+  // Broadcast & subscribe to diagram awareness cursors
+  useEffect(() => {
+    if (!awareness) return;
+    const refresh = () => {
+      const cursors: { clientId: number; x: number; y: number; name: string; color: string }[] =
+        [];
+      for (const [clientId, state] of awareness.getStates()) {
+        if (clientId === awareness.clientID) continue;
+        const d = state.diagram as { id?: string; x?: number; y?: number } | undefined;
+        const user = state.user as { name?: string; color?: string } | undefined;
+        if (
+          d?.id === id &&
+          typeof d.x === "number" &&
+          typeof d.y === "number" &&
+          typeof user?.name === "string"
+        ) {
+          cursors.push({
+            clientId,
+            x: d.x,
+            y: d.y,
+            name: user.name,
+            color: user.color ?? "#0f766e"
+          });
+        }
+      }
+      setRemoteCursors(cursors);
+    };
+    awareness.on("change", refresh);
+    refresh();
+    return () => {
+      awareness.off("change", refresh);
+      awareness.setLocalStateField("diagram", null);
+    };
+  }, [awareness, id]);
+
+  const handleUploadImage = useCallback(
+    async (nodeId: string, chosen: File) => {
+      if (!editable || !documentId || !getToken) return;
+      try {
+        const res = await fetch(`/api/documents/${documentId}/assets`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${getToken()}`, "Content-Type": chosen.type },
+          body: chosen
+        });
+        const data = (await res.json()) as { id?: string; error?: string };
+        if (!res.ok || !data.id) throw new Error(data.error ?? "Upload failed.");
+        tx(() => setNode(doc, id, nodeId, { assetId: data.id, label: chosen.name }));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not upload image.");
+      }
+    },
+    [doc, documentId, editable, getToken, id, tx]
+  );
+
+  const handleCommitLabel = useCallback(
+    (nodeId: string, label: string) => {
+      tx(() => setNode(doc, id, nodeId, { label }));
+      setEditingNodeId(null);
+    },
+    [doc, id, tx]
+  );
+
+  const handleResizeCommit = useCallback(
+    (nodeId: string, x: number, y: number, width: number, height: number) => {
+      tx(() =>
+        setNode(doc, id, nodeId, {
+          x: Math.round(x),
+          y: Math.round(y),
+          width: Math.min(2400, Math.max(24, Math.round(width))),
+          height: Math.min(2400, Math.max(24, Math.round(height)))
+        })
+      );
+    },
+    [doc, id, tx]
+  );
+
+  const handleLinePointsCommit = useCallback(
+    (nodeId: string, x: number, y: number, width: number, lineAngle: number) => {
+      tx(() =>
+        setNode(doc, id, nodeId, {
+          x: Math.round(x),
+          y: Math.round(y),
+          width: Math.round(width),
+          lineAngle
+        })
+      );
+    },
+    [doc, id, tx]
+  );
+
+  const handleEdgeLabelChange = useCallback(
+    (edgeId: string, label: string) => {
+      tx(() => setEdge(doc, id, edgeId, { label }));
+    },
+    [doc, id, tx]
+  );
+
+  const handleEdgeWaypointsChange = useCallback(
+    (edgeId: string, waypoints: { x: number; y: number }[]) => {
+      tx(() => setEdge(doc, id, edgeId, { waypoints }));
+    },
+    [doc, id, tx]
+  );
+
+  const selectedNodeIdsRef = useRef<string[]>([]);
+  selectedNodeIdsRef.current = selectedNodeIds;
+  const selectedEdgeIdRef = useRef<string | null>(null);
+  selectedEdgeIdRef.current = selectedEdgeId;
+
+  // Sync Yjs graph state into React Flow nodes and edges cleanly without dropping local selection/dragging
+  useEffect(() => {
+    const selectedSet = new Set(selectedNodeIdsRef.current);
+    setNodes((previous) =>
+      value.nodes.map((node) => {
+        const current = previous.find((row) => row.id === node.id);
+        const box = nodeBounds(node);
+        const data: ShapeNodeData = {
+          ...node,
+          width: box.width,
+          height: box.height,
+          editable,
+          editing: editingNodeId === node.id,
+          documentId,
+          getToken,
+          isConnectionTarget: hoverTargetNodeId === node.id,
+          onStartEdit: setEditingNodeId,
+          onCommitLabel: handleCommitLabel,
+          onCancelEdit: () => setEditingNodeId(null),
+          onResizeCommit: handleResizeCommit,
+          onLinePointsCommit: handleLinePointsCommit,
+          onUploadImage: handleUploadImage
+        };
+        return {
+          ...current,
+          id: node.id,
+          type: "shape",
+          data,
+          selected: current?.selected ?? selectedSet.has(node.id),
+          zIndex: node.layer ?? (node.shape === "frame" ? -10 : 1),
+          position:
+            movingIdsRef.current.has(node.id) && current
+              ? current.position
+              : { x: box.x, y: box.y },
+          width: box.width,
+          height: box.height
+        };
+      })
+    );
+    setEdges((previous) =>
+      value.edges.map((item) => {
+        const current = previous.find((e) => e.id === item.id);
+        return {
+          ...current,
+          id: item.id!,
+          source: item.source,
+          target: item.target,
+          sourceHandle: item.sourceHandle ?? undefined,
+          targetHandle: item.targetHandle ?? undefined,
+          reconnectable: editable,
+          selected: current?.selected ?? selectedEdgeIdRef.current === item.id,
+          type: "smart",
+          data: {
+            ...item,
+            editable,
+            onLabelChange: handleEdgeLabelChange,
+            onWaypointsChange: handleEdgeWaypointsChange
+          }
+        };
+      })
+    );
+  }, [
+    documentId,
+    editable,
+    editingNodeId,
+    getToken,
+    handleCommitLabel,
+    handleEdgeLabelChange,
+    handleEdgeWaypointsChange,
+    handleLinePointsCommit,
+    handleResizeCommit,
+    handleUploadImage,
+    hoverTargetNodeId,
+    value
+  ]);
+
+  const selectSingleNode = useCallback((nodeId: string | null) => {
+    setSelectedEdgeId(null);
+    setSelectedNodeIds(nodeId ? [nodeId] : []);
+    setInspectorDismissed(false);
+    setNodes((items) =>
+      items.map((n) => ({ ...n, selected: nodeId ? n.id === nodeId : false }))
+    );
+    setEdges((items) => items.map((e) => ({ ...e, selected: false })));
+  }, []);
+
+  const createShape = useCallback(
+    (
+      shape: ShapeKind,
+      pos: { x: number; y: number },
+      opts?: {
+        width?: number;
+        height?: number;
+        lineAngle?: number;
+        lineArrow?: "none" | "single" | "double";
+        points?: { x: number; y: number }[];
+        border?: string;
+        borderWidth?: number;
+        freehandStyle?: "solid" | "dashed" | "dotted";
+      }
+    ) => {
+      if (!editable) return null;
+      if (value.nodes.length >= 150) {
+        setError("Maximum of 150 shapes reached in this diagram.");
+        return null;
+      }
+      const defaults = defaultNodeDimensions(shape);
+      const width = Math.round(opts?.width ?? defaults.width);
+      const height = Math.round(opts?.height ?? defaults.height);
+      const newId = randomId();
+      const maxLayer = value.nodes.reduce((m, n) => Math.max(m, n.layer ?? 0), 0);
+      const fields: Record<string, unknown> = {
+        label: defaultNodeLabel(shape),
+        shape,
+        x: Math.round(pos.x),
+        y: Math.round(pos.y),
+        width,
+        height,
+        layer: shape === "frame" ? -10 : maxLayer + 1
+      };
+      if (opts?.lineAngle !== undefined) fields.lineAngle = opts.lineAngle;
+      if (opts?.lineArrow !== undefined) fields.lineArrow = opts.lineArrow;
+      if (opts?.points !== undefined) fields.points = opts.points;
+      if (opts?.border !== undefined) fields.border = opts.border;
+      if (opts?.borderWidth !== undefined) fields.borderWidth = opts.borderWidth;
+      if (opts?.freehandStyle !== undefined) fields.freehandStyle = opts.freehandStyle;
+
+      tx(() => setNode(doc, id, newId, fields));
+      selectSingleNode(newId);
+      return newId;
+    },
+    [doc, editable, id, selectSingleNode, tx, value.nodes]
+  );
+
+  const patchNode = useCallback(
+    (nodeId: string, patch: Partial<GraphNode>) => {
+      const target = value.nodes.find((n) => n.id === nodeId);
+      if (!target) return;
+      tx(() => {
+        setNode(doc, id, nodeId, patch as Record<string, unknown>);
+        if (patch.handles !== undefined) {
+          const prevCount = connectionPointCount(target.handles);
+          const nextCount = connectionPointCount(patch.handles);
+          if (prevCount !== nextCount) {
+            const box = nodeBounds(target);
+            const remapped = remapEdgeHandlesForNode(
+              value.edges,
+              nodeId,
+              target.shape ?? "rectangle",
+              prevCount,
+              nextCount,
+              box.width,
+              box.height
+            );
+            for (const edge of remapped) {
+              const prev = value.edges.find((e) => e.id === edge.id);
+              if (
+                prev &&
+                (prev.sourceHandle !== edge.sourceHandle ||
+                  prev.targetHandle !== edge.targetHandle)
+              ) {
+                setEdge(doc, id, edge.id!, {
+                  sourceHandle: edge.sourceHandle ?? null,
+                  targetHandle: edge.targetHandle ?? null
+                });
+              }
+            }
+          }
+        }
+      });
+    },
+    [doc, id, tx, value.edges, value.nodes]
+  );
+
+  const patchMultipleNodes = useCallback(
+    (nodeIds: string[], patch: Partial<GraphNode>) => {
+      tx(() => {
+        for (const nodeId of nodeIds) {
+          setNode(doc, id, nodeId, patch as Record<string, unknown>);
+        }
+      });
+    },
+    [doc, id, tx]
+  );
+
+  const patchEdge = useCallback(
+    (edgeId: string, patch: Partial<GraphEdge>) => {
+      tx(() => setEdge(doc, id, edgeId, patch as Record<string, unknown>));
+    },
+    [doc, id, tx]
+  );
+
+  const duplicateNodes = useCallback(
+    (nodeIds: string[]) => {
+      if (!editable || !nodeIds.length) return;
+      const idSet = new Set(nodeIds);
+      const copiedNodes = value.nodes.filter((n) => idSet.has(n.id));
+      const copiedEdges = value.edges.filter(
+        (e) => idSet.has(e.source) && idSet.has(e.target)
+      );
+      if (
+        value.nodes.length + copiedNodes.length > 150 ||
+        value.edges.length + copiedEdges.length > 300
+      ) {
+        setError("Duplicating would exceed diagram size limits.");
+        return;
+      }
+      appendGraph(
+        doc,
+        id,
+        {
+          nodes: copiedNodes.map((n) => ({
+            ...n,
+            x: (n.x ?? 0) + 28,
+            y: (n.y ?? 0) + 28
+          })),
+          edges: copiedEdges
+        },
+        originRef.current
+      );
+    },
+    [doc, editable, id, value.edges, value.nodes]
+  );
+
+  const deleteSelection = useCallback(() => {
+    if (!editable) return;
+    if (selectedNodeIds.length) {
+      const idSet = new Set(selectedNodeIds);
+      tx(() => {
+        const maps = diagram(doc, id);
+        for (const nodeId of idSet) maps.nodes.delete(nodeId);
+        for (const edge of value.edges) {
+          if (idSet.has(edge.source) || idSet.has(edge.target)) {
+            maps.edges.delete(edge.id!);
+          }
+        }
+      });
+      setSelectedNodeIds([]);
+    } else if (selectedEdgeId) {
+      tx(() => diagram(doc, id).edges.delete(selectedEdgeId));
+      setSelectedEdgeId(null);
+    }
+  }, [doc, editable, id, selectedEdgeId, selectedNodeIds, tx, value.edges]);
+
+  const reorderLayer = useCallback(
+    (nodeId: string, mode: "front" | "forward" | "backward" | "back") => {
+      const node = value.nodes.find((n) => n.id === nodeId);
+      if (!node) return;
+      const current = node.layer ?? 0;
+      const layers = value.nodes.map((n) => n.layer ?? 0);
+      const max = Math.max(0, ...layers);
+      const min = Math.min(0, ...layers);
+      const next =
+        mode === "front"
+          ? Math.min(1000, max + 1)
+          : mode === "back"
+            ? Math.max(-1000, min - 1)
+            : mode === "forward"
+              ? Math.min(1000, current + 1)
+              : Math.max(-1000, current - 1);
+      patchNode(nodeId, { layer: next });
+    },
+    [patchNode, value.nodes]
+  );
+
+  const alignSelected = useCallback(
+    (axis: AlignAxis) => {
+      const targets = value.nodes.filter((n) => selectedNodeIds.includes(n.id));
+      if (targets.length < 2) return;
+      const boxes = targets.map((n) => ({ node: n, box: nodeBounds(n) }));
+      const left = Math.min(...boxes.map((b) => b.box.x));
+      const right = Math.max(...boxes.map((b) => b.box.x + b.box.width));
+      const top = Math.min(...boxes.map((b) => b.box.y));
+      const bottom = Math.max(...boxes.map((b) => b.box.y + b.box.height));
+      tx(() => {
+        for (const item of boxes) {
+          const x =
+            axis === "left"
+              ? left
+              : axis === "right"
+                ? right - item.box.width
+                : axis === "centerX"
+                  ? Math.round((left + right - item.box.width) / 2)
+                  : item.box.x;
+          const y =
+            axis === "top"
+              ? top
+              : axis === "bottom"
+                ? bottom - item.box.height
+                : axis === "centerY"
+                  ? Math.round((top + bottom - item.box.height) / 2)
+                  : item.box.y;
+          setNode(doc, id, item.node.id, { x, y });
+        }
+      });
+    },
+    [doc, id, selectedNodeIds, tx, value.nodes]
+  );
+
+  const distributeSelected = useCallback(
+    (axis: DistributeAxis) => {
+      const targets = value.nodes.filter((n) => selectedNodeIds.includes(n.id));
+      if (targets.length < 3) return;
+      const boxes = targets.map((n) => ({ node: n, box: nodeBounds(n) }));
+      if (axis === "horizontal") {
+        boxes.sort((a, b) => a.box.x - b.box.x);
+        const first = boxes[0]!.box.x;
+        const last = boxes.at(-1)!.box.x + boxes.at(-1)!.box.width;
+        const totalW = boxes.reduce((s, b) => s + b.box.width, 0);
+        const gap = (last - first - totalW) / (boxes.length - 1);
+        let cursor = first;
+        tx(() => {
+          for (const item of boxes) {
+            setNode(doc, id, item.node.id, { x: Math.round(cursor) });
+            cursor += item.box.width + gap;
+          }
+        });
+      } else {
+        boxes.sort((a, b) => a.box.y - b.box.y);
+        const first = boxes[0]!.box.y;
+        const last = boxes.at(-1)!.box.y + boxes.at(-1)!.box.height;
+        const totalH = boxes.reduce((s, b) => s + b.box.height, 0);
+        const gap = (last - first - totalH) / (boxes.length - 1);
+        let cursor = first;
+        tx(() => {
+          for (const item of boxes) {
+            setNode(doc, id, item.node.id, { y: Math.round(cursor) });
+            cursor += item.box.height + gap;
+          }
+        });
+      }
+    },
+    [doc, id, selectedNodeIds, tx, value.nodes]
+  );
+
+  // Drawing canvas interactions (click-to-place OR drag-to-draw for shapes, arrow, line, pencil)
+  const isDrawingTool = tool !== "select" && tool !== "hand" && !spacePanning;
+
+  const snapFlow = useCallback(
+    (pt: { x: number; y: number }) =>
+      snap ? { x: Math.round(pt.x / 12) * 12, y: Math.round(pt.y / 12) * 12 } : pt,
+    [snap]
+  );
+
+  const onStagePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (!editable || !isDrawingTool || e.button !== 0 || !e.isPrimary) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      !target?.closest(".react-flow") ||
+      target.closest(
+        ".diagram-inspector, .diagram-layers-panel, .diagram-floating-toolbar, .diagram-pencil-popover, .diagram-arch-popover, .diagram-zoom-pill, .diagram-top-pills, input, textarea, select, button"
+      )
+    ) {
+      return;
+    }
+    const stageBounds = stageRef.current?.getBoundingClientRect();
+    if (!stageBounds) return;
+    const rawFlow = reactFlow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+    const flowPt = tool === "pencil" ? rawFlow : snapFlow(rawFlow);
+    const screenPt = { x: e.clientX - stageBounds.left, y: e.clientY - stageBounds.top };
+    const sourceNode = tool === "arrow" ? findNodeAtPoint(value.nodes, rawFlow) : undefined;
+
+    const gesture: DrawingGesture = {
+      pointerId: e.pointerId,
+      tool,
+      flowStart: flowPt,
+      flowEnd: flowPt,
+      screenStart: screenPt,
+      screenEnd: screenPt,
+      constrain: e.shiftKey,
+      sourceNodeId: sourceNode?.id,
+      ...(tool === "pencil" ? { flowPoints: [flowPt], screenPoints: [screenPt] } : {})
+    };
+    e.preventDefault();
+    e.stopPropagation();
+    gestureRef.current = gesture;
+    setPreviewGesture(gesture);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const onStagePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const stageBounds = stageRef.current?.getBoundingClientRect();
+    // Awareness cursor update
+    if (awareness && stageBounds && Date.now() - cursorThrottleRef.current > 45) {
+      cursorThrottleRef.current = Date.now();
+      const flowPt = reactFlow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      awareness.setLocalStateField("diagram", {
+        id,
+        x: Math.round(flowPt.x),
+        y: Math.round(flowPt.y)
+      });
+    }
+
+    const gesture = gestureRef.current;
+    if (!gesture || gesture.pointerId !== e.pointerId || !stageBounds) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const rawFlow = reactFlow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+    const flowPt = gesture.tool === "pencil" ? rawFlow : snapFlow(rawFlow);
+    const screenPt = { x: e.clientX - stageBounds.left, y: e.clientY - stageBounds.top };
+
+    if (gesture.tool === "arrow" && gesture.sourceNodeId) {
+      const hovered = findNodeAtPoint(value.nodes, rawFlow, gesture.sourceNodeId);
+      setHoverTargetNodeId(hovered?.id ?? null);
+    }
+
+    const next: DrawingGesture = {
+      ...gesture,
+      flowEnd: flowPt,
+      screenEnd: screenPt,
+      constrain: e.shiftKey
+    };
+    if (gesture.tool === "pencil") {
+      const last = gesture.screenPoints?.at(-1);
+      if (!last || Math.hypot(screenPt.x - last.x, screenPt.y - last.y) >= 2) {
+        next.flowPoints = [...(gesture.flowPoints ?? [gesture.flowStart]), flowPt];
+        next.screenPoints = [...(gesture.screenPoints ?? [gesture.screenStart]), screenPt];
+      }
+    }
+    gestureRef.current = next;
+    setPreviewGesture(next);
+  };
+
+  const onStagePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const gesture = gestureRef.current;
+    if (!gesture || gesture.pointerId !== e.pointerId) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    gestureRef.current = null;
+    setPreviewGesture(null);
+    setHoverTargetNodeId(null);
+
+    const dist = Math.hypot(
+      gesture.screenEnd.x - gesture.screenStart.x,
+      gesture.screenEnd.y - gesture.screenStart.y
+    );
+
+    if (gesture.tool === "pencil") {
+      const pts = gesture.flowPoints ?? [gesture.flowStart];
+      if (pts.length >= 2 && value.nodes.length < 150) {
+        const minX = Math.min(...pts.map((p) => p.x)) - 6;
+        const minY = Math.min(...pts.map((p) => p.y)) - 6;
+        const width = Math.max(24, Math.max(...pts.map((p) => p.x)) - minX + 6);
+        const height = Math.max(24, Math.max(...pts.map((p) => p.y)) - minY + 6);
+        if (width <= 2400 && height <= 2400) {
+          createShape(
+            "freehand",
+            { x: minX, y: minY },
+            {
+              width,
+              height,
+              border: pencilSettings.color,
+              borderWidth: pencilSettings.thickness,
+              freehandStyle: pencilSettings.style,
+              points: pts.slice(0, 350).map((p) => ({ x: p.x - minX, y: p.y - minY }))
+            }
+          );
+        }
+      }
+      return;
+    }
+
+    if (gesture.tool === "arrow") {
+      const sourceNode = gesture.sourceNodeId
+        ? value.nodes.find((n) => n.id === gesture.sourceNodeId)
+        : undefined;
+      const targetNode = findNodeAtPoint(value.nodes, gesture.flowEnd, gesture.sourceNodeId);
+      if (sourceNode && targetNode && value.edges.length < 300) {
+        const sourceHandle = pickNearestHandle(sourceNode, gesture.flowStart, false);
+        const targetHandle = pickNearestHandle(targetNode, gesture.flowEnd, true);
+        const newEdgeId = randomId();
+        tx(() =>
+          setEdge(doc, id, newEdgeId, {
+            source: sourceNode.id,
+            target: targetNode.id,
+            sourceHandle,
+            targetHandle,
+            route: "free",
+            arrow: "single"
+          })
+        );
+        setSelectedNodeIds([]);
+        setSelectedEdgeId(newEdgeId);
+        setInspectorDismissed(false);
+        setTool("select");
+        return;
+      }
+    }
+
+    if (gesture.tool === "arrow" || gesture.tool === "line") {
+      const arrowType = gesture.tool === "arrow" ? "single" : "none";
+      if (dist < 8) {
+        const defaults = defaultNodeDimensions("line");
+        createShape(
+          "line",
+          { x: gesture.flowStart.x - defaults.width / 2, y: gesture.flowStart.y - defaults.height / 2 },
+          { width: defaults.width, height: defaults.height, lineAngle: 0, lineArrow: arrowType }
+        );
+      } else {
+        const dx = gesture.flowEnd.x - gesture.flowStart.x;
+        const dy = gesture.flowEnd.y - gesture.flowStart.y;
+        const length = Math.max(32, Math.hypot(dx, dy));
+        const rawAngle = Math.atan2(dy, dx);
+        const angle =
+          ((gesture.constrain ? Math.round(rawAngle / (Math.PI / 4)) * (Math.PI / 4) : rawAngle) *
+            180) /
+          Math.PI;
+        const cx = (gesture.flowStart.x + gesture.flowEnd.x) / 2;
+        const cy = (gesture.flowStart.y + gesture.flowEnd.y) / 2;
+        createShape(
+          "line",
+          { x: cx - length / 2, y: cy - 14 },
+          { width: length, height: 28, lineAngle: angle, lineArrow: arrowType }
+        );
+      }
+      setTool("select");
+      return;
+    }
+
+    const shape = gesture.tool as ShapeKind;
+    const defaults = defaultNodeDimensions(shape);
+    if (dist < 8) {
+      createShape(shape, {
+        x: gesture.flowStart.x - defaults.width / 2,
+        y: gesture.flowStart.y - defaults.height / 2
+      });
+    } else {
+      let width = Math.max(32, Math.abs(gesture.flowEnd.x - gesture.flowStart.x));
+      let height = Math.max(24, Math.abs(gesture.flowEnd.y - gesture.flowStart.y));
+      if (shape === "diamond" || gesture.constrain) {
+        const side = Math.max(width, height);
+        width = side;
+        height = side;
+      }
+      const x = Math.min(gesture.flowStart.x, gesture.flowEnd.x);
+      const y = Math.min(gesture.flowStart.y, gesture.flowEnd.y);
+      createShape(shape, { x, y }, { width, height });
+    }
+    setTool("select");
+  };
+
+  const onDragOverCanvas = (e: ReactDragEvent<HTMLDivElement>) => {
+    if (!editable) return;
+    if (e.dataTransfer.types.includes("application/writerflow-shape")) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+    }
+  };
+
+  const onDropCanvas = (e: ReactDragEvent<HTMLDivElement>) => {
+    if (!editable) return;
+    const shape = e.dataTransfer.getData("application/writerflow-shape") as ShapeKind;
+    if (!shape) return;
+    e.preventDefault();
+    const raw = reactFlow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+    const pt = snapFlow(raw);
+    const defaults = defaultNodeDimensions(shape);
+    createShape(shape, { x: pt.x - defaults.width / 2, y: pt.y - defaults.height / 2 });
+    setTool("select");
+  };
+
+  const exportImage = async (format: "svg" | "png" | "clipboard") => {
+    setError("");
+    const element = exportPreviewRef.current?.querySelector("svg")?.cloneNode(true);
+    if (!(element instanceof SVGElement)) return setError("Export preview unavailable.");
+    const box = bounds(value.nodes);
+    element.setAttribute("width", String(box.width));
+    element.setAttribute("height", String(box.height));
+    const svg = new Blob([new XMLSerializer().serializeToString(element)], {
+      type: "image/svg+xml"
+    });
+    if (format === "svg") return saveFile(svg, "diagram.svg");
+    const url = URL.createObjectURL(svg);
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      const factor = Math.min(2, 4096 / Math.max(box.width, box.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(box.width * factor));
+      canvas.height = Math.max(1, Math.round(box.height * factor));
+      canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const png = await new Promise<Blob>((resolve, reject) =>
+        canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("PNG failed."))))
+      );
+      if (format === "clipboard") {
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      } else {
+        saveFile(png, "diagram.png");
+      }
+    } catch {
+      setError("Could not export PNG. Try downloading SVG instead.");
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  };
+
+  const handleSelectionChange = useCallback(
+    (sel: { nodes: ShapeFlowNode[]; edges: ConnectedEdge[] }) => {
+      const nextNodes = sel.nodes.map((n) => n.id);
+      const nextEdge = sel.edges[0]?.id ?? null;
+      setSelectedNodeIds((prev) =>
+        prev.length === nextNodes.length && prev.every((v, i) => v === nextNodes[i])
+          ? prev
+          : nextNodes
+      );
+      setSelectedEdgeId((prev) => (prev === nextEdge ? prev : nextEdge));
+      if (nextNodes.length || nextEdge) setInspectorDismissed(false);
+    },
+    []
+  );
+
+  const selectedNodes = useMemo(
+    () => value.nodes.filter((n) => selectedNodeIds.includes(n.id)),
+    [selectedNodeIds, value.nodes]
+  );
+  const selectedEdge = useMemo(
+    () => value.edges.find((e) => e.id === selectedEdgeId),
+    [selectedEdgeId, value.edges]
+  );
+  const showInspector =
+    editable && !inspectorDismissed && (selectedNodes.length > 0 || Boolean(selectedEdge));
+
+  return (
+    <div
+      ref={workspaceRef}
+      className="diagram-workspace"
+      role="dialog"
+      aria-label="Diagram workspace"
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        const target = e.target as HTMLElement;
+        if (target.closest("input, select, textarea, [contenteditable='true']")) return;
+
+        if (e.code === "Space" && !e.repeat) {
+          e.preventDefault();
+          setSpacePanning(true);
+          return;
+        }
+        if (e.key === "Escape") {
+          e.preventDefault();
+          if (editingNodeId) setEditingNodeId(null);
+          else if (menuOpen) setMenuOpen(null);
+          else if (tool !== "select") setTool("select");
+          else if (selectedNodeIds.length || selectedEdgeId) {
+            selectSingleNode(null);
+          } else {
+            close();
+          }
+          return;
+        }
+        if (e.key === "Enter" && editable && selectedNodeIds.length === 1 && !editingNodeId) {
+          e.preventDefault();
+          setEditingNodeId(selectedNodeIds[0]!);
+          return;
+        }
+
+        const mod = e.metaKey || e.ctrlKey;
+        const key = e.key.toLowerCase();
+
+        if (!mod && !e.altKey && editable) {
+          const shortcutTool = TOOL_SHORTCUTS.get(key);
+          if (shortcutTool) {
+            e.preventDefault();
+            setTool(shortcutTool);
+            return;
+          }
+        }
+        if (!mod) return;
+
+        if (key === "z" && editable) {
+          e.preventDefault();
+          if (e.shiftKey) undoRef.current?.redo();
+          else undoRef.current?.undo();
+        } else if (key === "y" && editable) {
+          e.preventDefault();
+          undoRef.current?.redo();
+        } else if (key === "d" && editable && selectedNodeIds.length) {
+          e.preventDefault();
+          duplicateNodes(selectedNodeIds);
+        } else if (key === "a") {
+          e.preventDefault();
+          const allIds = value.nodes.map((n) => n.id);
+          setSelectedNodeIds(allIds);
+          setSelectedEdgeId(null);
+          setNodes((items) => items.map((n) => ({ ...n, selected: true })));
+        } else if (key === "c" && selectedNodeIds.length) {
+          e.preventDefault();
+          const idSet = new Set(selectedNodeIds);
+          clipboardRef.current = {
+            nodes: value.nodes.filter((n) => idSet.has(n.id)),
+            edges: value.edges.filter((edge) => idSet.has(edge.source) && idSet.has(edge.target))
+          };
+        } else if (key === "v" && editable && clipboardRef.current) {
+          e.preventDefault();
+          const copied = clipboardRef.current;
+          if (
+            copied.nodes.length + value.nodes.length > 150 ||
+            copied.edges.length + value.edges.length > 300
+          ) {
+            setError("Pasting would exceed diagram limits.");
+            return;
+          }
+          appendGraph(
+            doc,
+            id,
+            {
+              nodes: copied.nodes.map((n) => ({ ...n, x: (n.x ?? 0) + 32, y: (n.y ?? 0) + 32 })),
+              edges: copied.edges
+            },
+            originRef.current
+          );
+        } else if (key === "0") {
+          e.preventDefault();
+          void reactFlow.fitView({ padding: 0.2, duration: 200 });
+        }
+      }}
+      onKeyUp={(e) => {
+        if (e.code === "Space") setSpacePanning(false);
+      }}
+    >
+      <div ref={exportPreviewRef} hidden>
+        <Preview value={value} sequence="export" />
+      </div>
+
+      <header className="diagram-topbar">
+        <div className="diagram-topbar-left">
+          <button type="button" className="diagram-back-btn" aria-label="Back to document" onClick={close}>
+            <X size={16} /> <span className="diagram-btn-text-full">Back to document</span>
+            <span className="diagram-btn-text-short">Back</span>
+          </button>
+          <span className="diagram-stats">
+            {value.nodes.length} {value.nodes.length === 1 ? "shape" : "shapes"}
+            {!editable && " · Read only"}
+          </span>
+        </div>
+
+        <div className="diagram-topbar-right">
+          {voiceSlot}
+          {editable && (
+            <div className="diagram-pill-group">
+              <button
+                type="button"
+                title="Undo (Ctrl/Cmd+Z)"
+                aria-label="Undo"
+                onClick={() => undoRef.current?.undo()}
+              >
+                <Undo2 size={16} />
+              </button>
+              <button
+                type="button"
+                title="Redo (Ctrl/Cmd+Shift+Z)"
+                aria-label="Redo"
+                onClick={() => undoRef.current?.redo()}
+              >
+                <Redo2 size={16} />
+              </button>
+            </div>
+          )}
+
+          {editable && (
+            <div className="diagram-popover-wrap">
+              <button
+                type="button"
+                aria-label="Templates"
+                aria-expanded={menuOpen === "templates"}
+                onClick={() => setMenuOpen(menuOpen === "templates" ? null : "templates")}
+              >
+                <LayoutTemplate size={15} /> <span className="diagram-btn-label">Templates</span>
+              </button>
+              {menuOpen === "templates" && (
+                <div className="diagram-dropdown" role="menu">
+                  {TEMPLATES.map((tpl) => (
+                    <button
+                      key={tpl.name}
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(null);
+                        if (value.nodes.length + tpl.nodes.length > 150) {
+                          setError("Template exceeds 150-shape limit.");
+                          return;
+                        }
+                        appendGraph(doc, id, layout({ nodes: tpl.nodes, edges: tpl.edges }), originRef.current);
+                        setTimeout(() => void reactFlow.fitView({ padding: 0.22 }), 60);
+                      }}
+                    >
+                      {tpl.name}
+                    </button>
+                  ))}
+                  <hr />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(null);
+                      fileRef.current?.click();
+                    }}
+                  >
+                    <Upload size={14} /> Import JSON…
+                  </button>
+                </div>
+              )}
+              <input
+                ref={fileRef}
+                type="file"
+                accept=".json,application/json"
+                hidden
+                onChange={async (e) => {
+                  const input = e.currentTarget;
+                  const chosen = input.files?.[0];
+                  input.value = "";
+                  if (!chosen) return;
+                  try {
+                    if (chosen.size > 500000) throw new Error();
+                    const imported = graph.parse(JSON.parse(await chosen.text()));
+                    if (
+                      value.nodes.length + imported.nodes.length > 150 ||
+                      value.edges.length + imported.edges.length > 300
+                    )
+                      throw new Error();
+                    appendGraph(doc, id, imported, originRef.current);
+                  } catch {
+                    setError("The JSON file is invalid or exceeds diagram limits.");
+                  }
+                }}
+              />
+            </div>
+          )}
+
+          <div className="diagram-popover-wrap">
+            <button
+              type="button"
+              aria-label="Export"
+              aria-expanded={menuOpen === "export"}
+              onClick={() => setMenuOpen(menuOpen === "export" ? null : "export")}
+            >
+              <Download size={15} /> <span className="diagram-btn-label">Export</span>
+            </button>
+            {menuOpen === "export" && (
+              <div className="diagram-dropdown" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(null);
+                    void exportImage("png");
+                  }}
+                >
+                  PNG image
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(null);
+                    void exportImage("svg");
+                  }}
+                >
+                  SVG vector
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(null);
+                    void exportImage("clipboard");
+                  }}
+                >
+                  Copy PNG to clipboard
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMenuOpen(null);
+                    saveFile(
+                      new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }),
+                      "diagram.json"
+                    );
+                  }}
+                >
+                  JSON data
+                </button>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            aria-pressed={layersOpen}
+            aria-label="Toggle layers panel"
+            onClick={() => setLayersOpen((v) => !v)}
+          >
+            <Layers size={15} /> <span className="diagram-btn-label">Layers</span>
+          </button>
+        </div>
+      </header>
+
+      {error && (
+        <div className="diagram-error-banner" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={() => setError("")} aria-label="Dismiss error">
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      <div
+        ref={stageRef}
+        className={`diagram-stage tool-${spacePanning ? "hand" : tool}`}
+        onPointerDownCapture={onStagePointerDown}
+        onPointerMove={onStagePointerMove}
+        onPointerUpCapture={onStagePointerUp}
+        onDragOver={onDragOverCanvas}
+        onDrop={onDropCanvas}
+      >
+        <ReactFlow
+          nodeTypes={nodeTypes}
+          edgeTypes={edgeTypes}
+          nodes={nodes}
+          edges={edges}
+          onInit={(instance) => {
+            flowInstance.current = instance;
+          }}
+          panOnDrag={tool === "hand" || spacePanning || !editable ? true : [1, 2]}
+          selectionOnDrag={editable && tool === "select" && !spacePanning}
+          panOnScroll
+          zoomOnDoubleClick={false}
+          minZoom={0.15}
+          maxZoom={3}
+          nodesDraggable={editable && tool === "select" && !spacePanning}
+          nodesConnectable={editable}
+          elementsSelectable={tool === "select" || tool === "hand"}
+          deleteKeyCode={editable && !editingNodeId ? ["Backspace", "Delete"] : null}
+          snapToGrid={snap}
+          snapGrid={[12, 12]}
+          connectionMode={ConnectionMode.Loose}
+          connectionLineComponent={LiveConnectionLine}
+          onSelectionChange={handleSelectionChange}
+          onNodeClick={(_event, clicked) => {
+            setSelectedEdgeId(null);
+            setSelectedNodeIds((prev) =>
+              prev.includes(clicked.id) ? prev : [clicked.id]
+            );
+            setInspectorDismissed(false);
+          }}
+          onEdgeClick={(_event, clickedEdge) => {
+            setSelectedNodeIds([]);
+            setSelectedEdgeId(clickedEdge.id);
+            setInspectorDismissed(false);
+          }}
+          onPaneClick={() => {
+            setMenuOpen(null);
+            setEditingNodeId(null);
+            setSelectedNodeIds([]);
+            setSelectedEdgeId(null);
+          }}
+          onConnect={(connection: Connection) => {
+            if (!editable || value.edges.length >= 300) return;
+            const sourceNode = value.nodes.find((n) => n.id === connection.source);
+            const targetNode = value.nodes.find((n) => n.id === connection.target);
+            const fallback =
+              sourceNode && targetNode ? pickBestHandlePair(sourceNode, targetNode) : null;
+            const newId = randomId();
+            tx(() =>
+              setEdge(doc, id, newId, {
+                source: connection.source,
+                target: connection.target,
+                sourceHandle: connection.sourceHandle ?? fallback?.sourceHandle ?? "right",
+                targetHandle: connection.targetHandle ?? fallback?.targetHandle ?? "left-target",
+                route: "free",
+                arrow: "single"
+              })
+            );
+            setSelectedNodeIds([]);
+            setSelectedEdgeId(newId);
+            setInspectorDismissed(false);
+          }}
+          onReconnect={(oldEdge, connection) => {
+            if (!editable) return;
+            tx(() =>
+              setEdge(doc, id, oldEdge.id, {
+                source: connection.source,
+                target: connection.target,
+                sourceHandle: connection.sourceHandle ?? null,
+                targetHandle: connection.targetHandle ?? null
+              })
+            );
+          }}
+          onEdgesDelete={(deleted) => {
+            if (!editable) return;
+            tx(() => {
+              const { edges: edgeMap } = diagram(doc, id);
+              for (const item of deleted) edgeMap.delete(item.id);
+            });
+            setSelectedEdgeId(null);
+          }}
+          onNodeDrag={(_event, draggedNode) => {
+            if (!editable || !snap) return;
+            const moving = {
+              x: draggedNode.position.x,
+              y: draggedNode.position.y,
+              width: Number(draggedNode.width ?? 164),
+              height: Number(draggedNode.height ?? 68)
+            };
+            const others = value.nodes
+              .filter((n) => n.id !== draggedNode.id)
+              .map(nodeBounds);
+            const snapped = computeSmartSnap(moving, others, 7);
+            setGuides(snapped.guides);
+            if (snapped.x !== moving.x || snapped.y !== moving.y) {
+              setNodes((items) =>
+                items.map((n) =>
+                  n.id === draggedNode.id
+                    ? { ...n, position: { x: snapped.x, y: snapped.y } }
+                    : n
+                )
+              );
+            }
+          }}
+          onNodeDragStop={(_event, draggedNode) => {
+            setGuides([]);
+            movingIdsRef.current.delete(draggedNode.id);
+            if (!editable) return;
+            tx(() =>
+              setNode(doc, id, draggedNode.id, {
+                x: Math.round(draggedNode.position.x),
+                y: Math.round(draggedNode.position.y)
+              })
+            );
+          }}
+          onNodesChange={(changes) => {
+            setNodes((current) => applyNodeChanges(changes, current));
+            if (!editable) return;
+            for (const change of changes) {
+              if (change.type === "position" && change.dragging) {
+                movingIdsRef.current.add(change.id);
+              }
+              if (change.type === "position" && change.dragging === false && change.position) {
+                movingIdsRef.current.delete(change.id);
+                setGuides([]);
+                tx(() =>
+                  setNode(doc, id, change.id, {
+                    x: Math.round(change.position!.x),
+                    y: Math.round(change.position!.y)
+                  })
+                );
+              }
+              if (change.type === "remove") {
+                tx(() => {
+                  const maps = diagram(doc, id);
+                  maps.nodes.delete(change.id);
+                  for (const item of value.edges) {
+                    if (item.source === change.id || item.target === change.id) {
+                      maps.edges.delete(item.id!);
+                    }
+                  }
+                });
+              }
+            }
+          }}
+          onEdgesChange={(changes) => {
+            setEdges((current) => applyEdgeChanges(changes, current));
+          }}
+        >
+          <InitialFit nodeCount={value.nodes.length} />
+          <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} />
+
+          {/* Empty canvas helpful prompt */}
+          {value.nodes.length === 0 && (
+            <Panel position="top-center" className="diagram-empty-hint">
+              <span>
+                {editable
+                  ? "Pick a shape below and click or drag on the canvas to draw"
+                  : "This diagram has no shapes yet"}
+              </span>
+              {editable && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const tpl = TEMPLATES[1]!;
+                    appendGraph(
+                      doc,
+                      id,
+                      layout({ nodes: tpl.nodes, edges: tpl.edges }),
+                      originRef.current
+                    );
+                    setTimeout(() => void reactFlow.fitView({ padding: 0.22 }), 60);
+                  }}
+                >
+                  <FolderOpen size={14} /> Start from Client & Server template
+                </button>
+              )}
+            </Panel>
+          )}
+        </ReactFlow>
+
+        {/* Alignment snap guides */}
+        {guides.length > 0 && flowInstance.current && (
+          <svg className="diagram-guides-overlay" aria-hidden="true">
+            {guides.map((g, i) => {
+              const p1 = flowInstance.current!.flowToScreenPosition(
+                g.axis === "x" ? { x: g.pos, y: g.from } : { x: g.from, y: g.pos }
+              );
+              const p2 = flowInstance.current!.flowToScreenPosition(
+                g.axis === "x" ? { x: g.pos, y: g.to } : { x: g.to, y: g.pos }
+              );
+              const box = stageRef.current?.getBoundingClientRect();
+              if (!box) return null;
+              return (
+                <line
+                  key={i}
+                  x1={p1.x - box.left}
+                  y1={p1.y - box.top}
+                  x2={p2.x - box.left}
+                  y2={p2.y - box.top}
+                  stroke="var(--accent)"
+                  strokeWidth={1.25}
+                  strokeDasharray="4 3"
+                />
+              );
+            })}
+          </svg>
+        )}
+
+        {/* Remote collaborator diagram cursors */}
+        {remoteCursors.length > 0 && flowInstance.current && stageRef.current && (
+          <div className="diagram-remote-cursors" aria-hidden="true">
+            {remoteCursors.map((cursor) => {
+              const box = stageRef.current!.getBoundingClientRect();
+              const screen = flowInstance.current!.flowToScreenPosition({
+                x: cursor.x,
+                y: cursor.y
+              });
+              const x = screen.x - box.left;
+              const y = screen.y - box.top;
+              if (x < 0 || y < 0 || x > box.width || y > box.height) return null;
+              return (
+                <div
+                  key={cursor.clientId}
+                  className="diagram-remote-cursor"
+                  style={{ transform: `translate(${x}px, ${y}px)`, color: cursor.color }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 16 16">
+                    <path d="M1 1 L6 14 L8.5 8.5 L14 6 Z" fill="currentColor" stroke="#fff" />
+                  </svg>
+                  <span style={{ background: cursor.color }}>{cursor.name}</span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Live shape/arrow/pencil drag preview */}
+        {previewGesture && (
+          <div className="diagram-draw-preview-layer" aria-hidden="true">
+            {previewGesture.tool === "pencil" && previewGesture.screenPoints ? (
+              <svg width="100%" height="100%">
+                <polyline
+                  points={previewGesture.screenPoints.map((p) => `${p.x},${p.y}`).join(" ")}
+                  fill="none"
+                  stroke={pencilSettings.color}
+                  strokeWidth={pencilSettings.thickness}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+            ) : previewGesture.tool === "arrow" || previewGesture.tool === "line" ? (
+              <svg width="100%" height="100%">
+                <line
+                  x1={previewGesture.screenStart.x}
+                  y1={previewGesture.screenStart.y}
+                  x2={previewGesture.screenEnd.x}
+                  y2={previewGesture.screenEnd.y}
+                  stroke="var(--accent)"
+                  strokeWidth={2}
+                  strokeDasharray="6 4"
+                />
+              </svg>
+            ) : (
+              (() => {
+                const rawW = Math.abs(previewGesture.screenEnd.x - previewGesture.screenStart.x);
+                const rawH = Math.abs(previewGesture.screenEnd.y - previewGesture.screenStart.y);
+                const isSquare = previewGesture.tool === "diamond" || previewGesture.constrain;
+                const w = isSquare ? Math.max(rawW, rawH) : rawW;
+                const h = isSquare ? Math.max(rawW, rawH) : rawH;
+                const left = Math.min(previewGesture.screenStart.x, previewGesture.screenEnd.x);
+                const top = Math.min(previewGesture.screenStart.y, previewGesture.screenEnd.y);
+                return (
+                  <div
+                    className={`diagram-ghost-box shape-${previewGesture.tool}`}
+                    style={{ left, top, width: Math.max(8, w), height: Math.max(8, h) }}
+                  >
+                    {w > 30 && h > 20 && (
+                      <span className="diagram-ghost-dims">
+                        {Math.round(Math.abs(previewGesture.flowEnd.x - previewGesture.flowStart.x))} ×{" "}
+                        {Math.round(Math.abs(previewGesture.flowEnd.y - previewGesture.flowStart.y))}
+                      </span>
+                    )}
+                  </div>
+                );
+              })()
+            )}
+          </div>
+        )}
+
+        {/* Bottom-left zoom & canvas controls */}
+        <div className="diagram-zoom-pill" role="group" aria-label="Canvas view controls">
+          <button
+            type="button"
+            title="Zoom out"
+            aria-label="Zoom out"
+            onClick={() => void reactFlow.zoomOut({ duration: 150 })}
+          >
+            <Minus size={15} />
+          </button>
+          <button
+            type="button"
+            title="Reset zoom to 100%"
+            className="diagram-zoom-readout"
+            onClick={() => void reactFlow.zoomTo(1, { duration: 150 })}
+          >
+            <ZoomDisplay />
+          </button>
+          <button
+            type="button"
+            title="Zoom in"
+            aria-label="Zoom in"
+            onClick={() => void reactFlow.zoomIn({ duration: 150 })}
+          >
+            <Plus size={15} />
+          </button>
+          <span className="diagram-tool-sep" aria-hidden="true" />
+          <button
+            type="button"
+            title="Fit diagram to screen (Ctrl/Cmd+0)"
+            aria-label="Fit view"
+            onClick={() => void reactFlow.fitView({ padding: 0.2, duration: 200 })}
+          >
+            <Maximize2 size={14} />
+          </button>
+          <button
+            type="button"
+            title={snap ? "Snap to grid & guides: On" : "Snap: Off"}
+            aria-label="Toggle snapping"
+            aria-pressed={snap}
+            onClick={() => setSnap((v) => !v)}
+          >
+            <Magnet size={14} />
+          </button>
+          <button
+            type="button"
+            title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+            aria-label="Toggle fullscreen"
+            aria-pressed={isFullscreen}
+            onClick={() => {
+              if (!document.fullscreenElement) {
+                void workspaceRef.current?.requestFullscreen?.().catch(() => undefined);
+              } else {
+                void document.exitFullscreen?.().catch(() => undefined);
+              }
+            }}
+          >
+            {isFullscreen ? <Minimize2 size={14} /> : <Expand size={14} />}
+          </button>
+        </div>
+
+        {/* Bottom-center floating shape toolbar */}
+        {editable && (
+          <DiagramToolbar
+            activeTool={spacePanning ? "hand" : tool}
+            onSelectTool={(next) => {
+              setTool(next);
+              setMenuOpen(null);
+            }}
+            pencilSettings={pencilSettings}
+            onPencilSettingsChange={setPencilSettings}
+          />
+        )}
+
+        {/* Collapsible right panels */}
+        <div className="diagram-side-panels">
+          {showInspector && (
+            <DiagramInspector
+              selectedNodes={selectedNodes}
+              selectedEdge={selectedEdge}
+              onPatchNode={patchNode}
+              onPatchMultipleNodes={patchMultipleNodes}
+              onPatchEdge={patchEdge}
+              onDuplicateNodes={duplicateNodes}
+              onDeleteSelection={deleteSelection}
+              onAlign={alignSelected}
+              onDistribute={distributeSelected}
+              onReorderLayer={reorderLayer}
+              onClose={() => setInspectorDismissed(true)}
+            />
+          )}
+          {layersOpen && (
+            <LayersPanel
+              nodes={value.nodes}
+              selectedIds={new Set(selectedNodeIds)}
+              editable={editable}
+              onSelect={(nodeId) => {
+                selectSingleNode(nodeId);
+                const found = value.nodes.find((n) => n.id === nodeId);
+                if (found) {
+                  const b = nodeBounds(found);
+                  void reactFlow.setCenter(b.x + b.width / 2, b.y + b.height / 2, {
+                    zoom: Math.max(0.8, reactFlow.getZoom()),
+                    duration: 200
+                  });
+                }
+              }}
+              onReorder={(nodeId, mode) => reorderLayer(nodeId, mode)}
+              onClose={() => setLayersOpen(false)}
+            />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

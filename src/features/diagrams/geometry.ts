@@ -1,0 +1,538 @@
+import type { GraphEdge, GraphNode, ShapeKind } from "../../../shared/graph";
+
+export type ConnectionPointCount = 4 | 8 | 12 | 16;
+export type ConnectionSide = "top" | "right" | "bottom" | "left";
+export type ConnectionPoint = {
+  id: string;
+  side: ConnectionSide;
+  x: number;
+  y: number;
+};
+
+export type SnapGuide = {
+  axis: "x" | "y";
+  pos: number;
+  from: number;
+  to: number;
+};
+
+export type Swatch = {
+  name: string;
+  fill: string;
+  border: string;
+  textColor: string;
+};
+
+export const SHAPE_SWATCHES: readonly Swatch[] = [
+  { name: "Sage", fill: "#e3f0eb", border: "#527578", textColor: "#18332d" },
+  { name: "Sky", fill: "#ddf4ff", border: "#4d8ca8", textColor: "#153647" },
+  { name: "Sand", fill: "#fff3d9", border: "#b8873d", textColor: "#4b3515" },
+  { name: "Lavender", fill: "#eceaff", border: "#7d77c2", textColor: "#282552" },
+  { name: "Rose", fill: "#ffe4ea", border: "#c26c82", textColor: "#4f1e2b" },
+  { name: "Slate", fill: "#eef2f5", border: "#7c8b99", textColor: "#1f2933" },
+  { name: "Deep Teal", fill: "#176451", border: "#0f4739", textColor: "#ffffff" },
+  { name: "Ink", fill: "#202927", border: "#101615", textColor: "#ffffff" },
+  { name: "Paper", fill: "#ffffff", border: "#4e5d5a", textColor: "#18232e" }
+];
+
+export const EDGE_COLORS = [
+  "#527578",
+  "#176451",
+  "#0369a1",
+  "#7c3aed",
+  "#b45309",
+  "#be123c",
+  "#334155"
+] as const;
+
+export function defaultNodeDimensions(shape: ShapeKind = "rectangle"): {
+  width: number;
+  height: number;
+} {
+  switch (shape) {
+    case "frame":
+      return { width: 340, height: 220 };
+    case "diamond":
+      return { width: 128, height: 128 };
+    case "ellipse":
+      return { width: 140, height: 84 };
+    case "text":
+      return { width: 156, height: 42 };
+    case "line":
+      return { width: 180, height: 28 };
+    case "image":
+      return { width: 220, height: 150 };
+    default:
+      return { width: 164, height: 68 };
+  }
+}
+
+export function defaultNodeLabel(shape: ShapeKind = "rectangle"): string {
+  switch (shape) {
+    case "text":
+      return "Text";
+    case "frame":
+      return "Frame";
+    case "line":
+    case "freehand":
+    case "image":
+      return "";
+    case "service":
+      return "Service";
+    case "database":
+      return "Database";
+    case "cloud":
+      return "Cloud";
+    case "api":
+      return "API Gateway";
+    case "queue":
+      return "Queue";
+    case "cache":
+      return "Cache";
+    case "user":
+      return "Client";
+    case "lock":
+      return "Auth";
+    case "diamond":
+      return "Decision";
+    default:
+      return "Component";
+  }
+}
+
+export function connectionPointCount(value?: number): ConnectionPointCount {
+  if (value === 8 || value === 12 || value === 16) return value;
+  return 4;
+}
+
+// Adapted from Archboard (MIT) handle geometry
+function rectangleConnectionPoints(count: ConnectionPointCount): ConnectionPoint[] {
+  const perSide = count / 4;
+  const sides: { side: ConnectionSide; point: (ratio: number) => { x: number; y: number } }[] = [
+    { side: "top", point: (ratio) => ({ x: ratio * 100, y: 0 }) },
+    { side: "right", point: (ratio) => ({ x: 100, y: ratio * 100 }) },
+    { side: "bottom", point: (ratio) => ({ x: 100 - ratio * 100, y: 100 }) },
+    { side: "left", point: (ratio) => ({ x: 0, y: 100 - ratio * 100 }) }
+  ];
+  return sides.flatMap(({ side, point }) =>
+    Array.from({ length: perSide }, (_, index) => {
+      const ratio = (index + 0.5) / perSide;
+      const isCenter = perSide % 2 === 1 && index === (perSide - 1) / 2;
+      return { id: isCenter ? side : `${side}-${index}`, side, ...point(ratio) };
+    })
+  );
+}
+
+function ellipseConnectionPoints(count: ConnectionPointCount): ConnectionPoint[] {
+  return Array.from({ length: count }, (_, index) => {
+    const angle = -Math.PI / 2 + (index * Math.PI * 2) / count;
+    const degrees = ((angle * 180) / Math.PI + 360) % 360;
+    const side: ConnectionSide =
+      degrees >= 315 || degrees < 45
+        ? "right"
+        : degrees < 135
+          ? "bottom"
+          : degrees < 225
+            ? "left"
+            : "top";
+    const cardinal =
+      index === 0
+        ? "top"
+        : index === count / 4
+          ? "right"
+          : index === count / 2
+            ? "bottom"
+            : index === (count * 3) / 4
+              ? "left"
+              : "";
+    return {
+      id: cardinal || `e${index}`,
+      side,
+      x: 50 + 50 * Math.cos(angle),
+      y: 50 + 50 * Math.sin(angle)
+    };
+  });
+}
+
+function diamondConnectionPoints(count: ConnectionPointCount): ConnectionPoint[] {
+  return Array.from({ length: count }, (_, index) => {
+    const fraction = index / count;
+    const segment = Math.min(3, Math.floor(fraction * 4));
+    const ratio = fraction * 4 - segment;
+    const coordinates =
+      segment === 0
+        ? { x: 50 + 50 * ratio, y: 50 * ratio }
+        : segment === 1
+          ? { x: 100 - 50 * ratio, y: 50 + 50 * ratio }
+          : segment === 2
+            ? { x: 50 - 50 * ratio, y: 100 - 50 * ratio }
+            : { x: 50 * ratio, y: 50 - 50 * ratio };
+    const side: ConnectionSide =
+      segment === 0
+        ? ratio < 0.5
+          ? "top"
+          : "right"
+        : segment === 1
+          ? ratio < 0.5
+            ? "right"
+            : "bottom"
+          : segment === 2
+            ? ratio < 0.5
+              ? "bottom"
+              : "left"
+            : ratio < 0.5
+              ? "left"
+              : "top";
+    const cardinal =
+      index === 0
+        ? "top"
+        : index === count / 4
+          ? "right"
+          : index === count / 2
+            ? "bottom"
+            : index === (count * 3) / 4
+              ? "left"
+              : "";
+    return { id: cardinal || `d${index}`, side, ...coordinates };
+  });
+}
+
+export function connectionPointsFor(kind: ShapeKind = "rectangle", value?: number): ConnectionPoint[] {
+  if (kind === "line" || kind === "freehand") return [];
+  const count = connectionPointCount(value);
+  if (kind === "ellipse") return ellipseConnectionPoints(count);
+  if (kind === "diamond") return diamondConnectionPoints(count);
+  return rectangleConnectionPoints(count);
+}
+
+export function nearestConnectionPoint(
+  from: ConnectionPoint,
+  points: ConnectionPoint[],
+  width: number,
+  height: number
+): ConnectionPoint {
+  const distance = (point: ConnectionPoint) => {
+    const dx = ((point.x - from.x) / 100) * width;
+    const dy = ((point.y - from.y) / 100) * height;
+    return dx * dx + dy * dy;
+  };
+  return points.reduce((nearest, point) => (distance(point) < distance(nearest) ? point : nearest));
+}
+
+export function remapEdgeHandlesForNode(
+  edges: GraphEdge[],
+  nodeId: string,
+  kind: ShapeKind,
+  previousCount: ConnectionPointCount,
+  nextCount: ConnectionPointCount,
+  width: number,
+  height: number
+): GraphEdge[] {
+  if (previousCount === nextCount) return edges;
+  const previousPoints = connectionPointsFor(kind, previousCount);
+  const nextPoints = connectionPointsFor(kind, nextCount);
+  const [firstPrevious] = previousPoints;
+  if (!firstPrevious || !nextPoints.length) return edges;
+  return edges.map((edge) => {
+    let updated = edge;
+    if (edge.source === nodeId) {
+      const clean = (edge.sourceHandle ?? firstPrevious.id).replace(/-target$/, "");
+      const previous = previousPoints.find((point) => point.id === clean) ?? firstPrevious;
+      updated = {
+        ...updated,
+        sourceHandle: nearestConnectionPoint(previous, nextPoints, width, height).id
+      };
+    }
+    if (edge.target === nodeId) {
+      const clean = (edge.targetHandle ?? firstPrevious.id).replace(/-target$/, "");
+      const previous = previousPoints.find((point) => point.id === clean) ?? firstPrevious;
+      updated = {
+        ...updated,
+        targetHandle: `${nearestConnectionPoint(previous, nextPoints, width, height).id}-target`
+      };
+    }
+    return updated;
+  });
+}
+
+export function nodeBounds(node: GraphNode) {
+  const defaults = defaultNodeDimensions(node.shape);
+  return {
+    x: node.x ?? 0,
+    y: node.y ?? 0,
+    width: node.width ?? defaults.width,
+    height: node.height ?? defaults.height
+  };
+}
+
+export function computeHandleAnchor(
+  node: GraphNode,
+  handleId?: string | null,
+  fallbackSide: ConnectionSide = "right"
+): { x: number; y: number; side: ConnectionSide } {
+  const box = nodeBounds(node);
+  const points = connectionPointsFor(node.shape ?? "rectangle", node.handles);
+  const clean = handleId?.replace(/-target$/, "");
+  const matched =
+    (clean ? points.find((p) => p.id === clean) : undefined) ??
+    points.find((p) => p.side === fallbackSide) ??
+    points[0];
+  if (!matched) {
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2, side: fallbackSide };
+  }
+  return {
+    x: box.x + (matched.x / 100) * box.width,
+    y: box.y + (matched.y / 100) * box.height,
+    side: matched.side
+  };
+}
+
+export function pickBestHandlePair(source: GraphNode, target: GraphNode): {
+  sourceHandle: string;
+  targetHandle: string;
+} {
+  const a = nodeBounds(source);
+  const b = nodeBounds(target);
+  const dx = b.x + b.width / 2 - (a.x + a.width / 2);
+  const dy = b.y + b.height / 2 - (a.y + a.height / 2);
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    return dx >= 0
+      ? { sourceHandle: "right", targetHandle: "left-target" }
+      : { sourceHandle: "left", targetHandle: "right-target" };
+  }
+  return dy >= 0
+    ? { sourceHandle: "bottom", targetHandle: "top-target" }
+    : { sourceHandle: "top", targetHandle: "bottom-target" };
+}
+
+export function pickNearestHandle(
+  node: GraphNode,
+  flowPoint: { x: number; y: number },
+  asTarget: boolean
+): string {
+  const box = nodeBounds(node);
+  const points = connectionPointsFor(node.shape ?? "rectangle", node.handles);
+  if (!points.length) return asTarget ? "left-target" : "right";
+  let best = points[0]!;
+  let bestDist = Infinity;
+  for (const pt of points) {
+    const px = box.x + (pt.x / 100) * box.width;
+    const py = box.y + (pt.y / 100) * box.height;
+    const d = (px - flowPoint.x) ** 2 + (py - flowPoint.y) ** 2;
+    if (d < bestDist) {
+      bestDist = d;
+      best = pt;
+    }
+  }
+  return asTarget ? `${best.id}-target` : best.id;
+}
+
+function outwardVector(side: ConnectionSide) {
+  switch (side) {
+    case "top":
+      return { x: 0, y: -1 };
+    case "bottom":
+      return { x: 0, y: 1 };
+    case "left":
+      return { x: -1, y: 0 };
+    case "right":
+      return { x: 1, y: 0 };
+  }
+}
+
+export function buildEdgeGeometry({
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  sourceSide,
+  targetSide,
+  route = "free",
+  waypoints,
+  labelPosition = 0.5
+}: {
+  sourceX: number;
+  sourceY: number;
+  targetX: number;
+  targetY: number;
+  sourceSide: ConnectionSide;
+  targetSide: ConnectionSide;
+  route?: "straight" | "orthogonal" | "free";
+  waypoints?: { x: number; y: number }[];
+  labelPosition?: number;
+}) {
+  const lineSource = { x: sourceX, y: sourceY };
+  const lineTarget = { x: targetX, y: targetY };
+  const sourceOut = outwardVector(sourceSide);
+  const targetOut = outwardVector(targetSide);
+  const dist = Math.hypot(lineTarget.x - lineSource.x, lineTarget.y - lineSource.y);
+  const curveDistance = Math.max(48, Math.min(140, dist * 0.36));
+  const controlOne = {
+    x: lineSource.x + sourceOut.x * curveDistance,
+    y: lineSource.y + sourceOut.y * curveDistance
+  };
+  const controlTwo = {
+    x: lineTarget.x + targetOut.x * curveDistance,
+    y: lineTarget.y + targetOut.y * curveDistance
+  };
+  const verticalSource = sourceSide === "top" || sourceSide === "bottom";
+  const verticalTarget = targetSide === "top" || targetSide === "bottom";
+  const midX = (lineSource.x + lineTarget.x) / 2;
+  const midY = (lineSource.y + lineTarget.y) / 2;
+
+  const orthogonalPoints =
+    verticalSource !== verticalTarget
+      ? verticalSource
+        ? [lineSource, { x: lineSource.x, y: lineTarget.y }, lineTarget]
+        : [lineSource, { x: lineTarget.x, y: lineSource.y }, lineTarget]
+      : verticalTarget
+        ? [lineSource, { x: lineSource.x, y: midY }, { x: lineTarget.x, y: midY }, lineTarget]
+        : [lineSource, { x: midX, y: lineSource.y }, { x: midX, y: lineTarget.y }, lineTarget];
+
+  const explicitWaypoints = waypoints?.length ? waypoints : undefined;
+  const routePoints = explicitWaypoints
+    ? [lineSource, ...explicitWaypoints, lineTarget]
+    : route === "orthogonal"
+      ? orthogonalPoints
+      : route === "free"
+        ? Array.from({ length: 25 }, (_, index) => {
+            const t = index / 24;
+            const inv = 1 - t;
+            return {
+              x:
+                inv ** 3 * lineSource.x +
+                3 * inv ** 2 * t * controlOne.x +
+                3 * inv * t ** 2 * controlTwo.x +
+                t ** 3 * lineTarget.x,
+              y:
+                inv ** 3 * lineSource.y +
+                3 * inv ** 2 * t * controlOne.y +
+                3 * inv * t ** 2 * controlTwo.y +
+                t ** 3 * lineTarget.y
+            };
+          })
+        : [lineSource, lineTarget];
+
+  const path =
+    explicitWaypoints || route === "orthogonal"
+      ? routePoints.map((pt, idx) => `${idx === 0 ? "M" : "L"} ${pt.x} ${pt.y}`).join(" ")
+      : route === "free"
+        ? `M ${lineSource.x} ${lineSource.y} C ${controlOne.x} ${controlOne.y}, ${controlTwo.x} ${controlTwo.y}, ${lineTarget.x} ${lineTarget.y}`
+        : `M ${lineSource.x} ${lineSource.y} L ${lineTarget.x} ${lineTarget.y}`;
+
+  const segments = routePoints.slice(1).map((end, index) => {
+    const start = routePoints[index] ?? lineSource;
+    return { start, end, length: Math.hypot(end.x - start.x, end.y - start.y) };
+  });
+  const totalLength = segments.reduce((acc, seg) => acc + seg.length, 0);
+  let remaining = totalLength * Math.max(0, Math.min(1, labelPosition));
+  let labelSegment = segments.at(-1);
+  for (const seg of segments) {
+    labelSegment = seg;
+    if (remaining <= seg.length || seg === segments.at(-1)) break;
+    remaining -= seg.length;
+  }
+  const segLen = labelSegment?.length || 1;
+  const segStart = labelSegment?.start ?? lineSource;
+  const segEnd = labelSegment?.end ?? lineTarget;
+  const fraction = remaining / segLen;
+  const labelX = segStart.x + (segEnd.x - segStart.x) * fraction;
+  const labelY = segStart.y + (segEnd.y - segStart.y) * fraction;
+
+  const firstPoint = routePoints[1] ?? lineTarget;
+  const lastPoint = routePoints.at(-2) ?? lineSource;
+  const endAngle =
+    (Math.atan2(lineTarget.y - lastPoint.y, lineTarget.x - lastPoint.x) * 180) / Math.PI;
+  const startAngle =
+    (Math.atan2(firstPoint.y - lineSource.y, firstPoint.x - lineSource.x) * 180) / Math.PI;
+
+  return {
+    path,
+    routePoints,
+    labelX,
+    labelY,
+    startAngle,
+    endAngle
+  };
+}
+
+export function computeSmartSnap(
+  moving: { x: number; y: number; width: number; height: number },
+  others: { x: number; y: number; width: number; height: number }[],
+  threshold = 7
+): { x: number; y: number; guides: SnapGuide[] } {
+  let snappedX = moving.x;
+  let snappedY = moving.y;
+  let bestDx = threshold + 1;
+  let bestDy = threshold + 1;
+  let guideX: SnapGuide | null = null;
+  let guideY: SnapGuide | null = null;
+
+  const mLeft = moving.x;
+  const mCenterX = moving.x + moving.width / 2;
+  const mRight = moving.x + moving.width;
+  const mTop = moving.y;
+  const mCenterY = moving.y + moving.height / 2;
+  const mBottom = moving.y + moving.height;
+
+  for (const box of others) {
+    const oLeft = box.x;
+    const oCenterX = box.x + box.width / 2;
+    const oRight = box.x + box.width;
+    const oTop = box.y;
+    const oCenterY = box.y + box.height / 2;
+    const oBottom = box.y + box.height;
+
+    const xCandidates = [
+      { target: oLeft, offset: 0, movingVal: mLeft },
+      { target: oCenterX, offset: -moving.width / 2, movingVal: mCenterX },
+      { target: oRight, offset: -moving.width, movingVal: mRight },
+      { target: oLeft, offset: -moving.width, movingVal: mRight },
+      { target: oRight, offset: 0, movingVal: mLeft }
+    ];
+    for (const c of xCandidates) {
+      const diff = Math.abs(c.movingVal - c.target);
+      if (diff < bestDx) {
+        bestDx = diff;
+        snappedX = c.target + c.offset;
+        guideX = {
+          axis: "x",
+          pos: c.target,
+          from: Math.min(mTop, oTop) - 18,
+          to: Math.max(mBottom, oBottom) + 18
+        };
+      }
+    }
+
+    const yCandidates = [
+      { target: oTop, offset: 0, movingVal: mTop },
+      { target: oCenterY, offset: -moving.height / 2, movingVal: mCenterY },
+      { target: oBottom, offset: -moving.height, movingVal: mBottom },
+      { target: oTop, offset: -moving.height, movingVal: mBottom },
+      { target: oBottom, offset: 0, movingVal: mTop }
+    ];
+    for (const c of yCandidates) {
+      const diff = Math.abs(c.movingVal - c.target);
+      if (diff < bestDy) {
+        bestDy = diff;
+        snappedY = c.target + c.offset;
+        guideY = {
+          axis: "y",
+          pos: c.target,
+          from: Math.min(mLeft, oLeft) - 18,
+          to: Math.max(mRight, oRight) + 18
+        };
+      }
+    }
+  }
+
+  const guides: SnapGuide[] = [];
+  if (guideX && bestDx <= threshold) guides.push(guideX);
+  if (guideY && bestDy <= threshold) guides.push(guideY);
+  return {
+    x: bestDx <= threshold ? snappedX : moving.x,
+    y: bestDy <= threshold ? snappedY : moving.y,
+    guides
+  };
+}
+

@@ -1,0 +1,54 @@
+# Progress
+
+## UI/UX, diagram editor, and guest link sharing repair
+
+Fixed broken invitation redemption, added no-login shareable links (`/s/:token`), overhauled the React Flow diagram editor and Tiptap writing experience, and made LiveKit voice persistent across writing and diagram views:
+
+- **Sharing & guest access (`worker/share.ts`, `worker/documents.ts`, `worker/index.ts`, `src/features/editor/ShareModal.tsx`, `src/features/workspace/Workspace.tsx`)**:
+  - Root causes of broken sharing fixed: `202612230003_application.sql` (`writerflow.accept_document_invite` RPC and `document_versions.label`) was not applied on the hosted Supabase DB (`PGRST202` / `42703`), `anonymous_users` is disabled in Supabase Auth, `Workspace.tsx` blocked unauthenticated visitors behind `<Auth />`, and `SharePanel` generated `localhost` links requiring pre-registered usernames.
+  - Added "Anyone with the link" (`Can view` / `Can edit` / `Disable` / `Regenerate`) backed by 192-bit random SHA-256-hashed tokens in `writerflow.document_invites` and per-document share state in `DocumentRoom` (`share:<docId>`), with automatic internal guest Supabase Auth accounts (`is_guest: true`), friendly guest names/colors, refresh persistence, immediate role downgrade/revocation across API, RLS, Hocuspocus DO, and LiveKit, and non-loopback origin resolution (`resolveShareOrigin` + `vite.config.ts` `allowedHosts: true`).
+  - Added HTTP/LAN-safe UUID generation (`randomId` in `shared/diagrams.ts`) so non-HTTPS LAN origins work without `crypto.randomUUID()` errors.
+  - Fixed `/api/documents/accept` and `/api/documents/:id/versions` compatibility when `202612230003_application.sql` is pending on hosted Supabase.
+- **Diagram editor overhaul (`src/features/diagrams/DiagramEditor.tsx`, `ShapeNode.tsx`, `SmartEdge.tsx`, `DiagramToolbar.tsx`, `DiagramInspector.tsx`, `geometry.ts`, `Preview.tsx`, `shared/graph.ts`)**:
+  - Kept `@xyflow/react` as the single engine bound incrementally to Yjs `diagram:<id>:nodes` / `edges`.
+  - Added click-to-place & drag-to-draw with live ghost previews, drag-and-drop from palette, double-click inline text/edge label editing, 8-point resizing, perimeter handles (`4/8/12/16`) with arrow drag-to-connect, draggable edge waypoints + midpoint bend handles, straight/curved/orthogonal routing, alignment snap guides, multi-select align/distribute, layer ordering, collapsible Layers panel, contextual appearance controls, collaborator diagram cursors, and accurate SVG/PNG/preview rendering.
+- **Writing & persistent voice (`src/features/editor/DocumentEditor.tsx`, `src/features/voice/Voice.tsx`)**:
+  - Caret-anchored searchable slash command menu (`/`), active formatting states, inline link popover, contextual table controls, scroll-preserving diagram modal, and persistent one-click LiveKit voice bar across writing and diagram editing.
+
+Verified with `pnpm check`, `pnpm test:integration`, `pnpm verify:auth`, `pnpm test:e2e`, `pnpm cf:dry-run`, and full 16-workflow real-Chrome verification (`node scripts/verify-repair.mjs` over both `http://localhost:5173` and `http://192.168.1.11:5173`) with desktop (`1440×900`) and mobile (`390×844`) screenshot inspection.
+
+## Username authentication update
+
+The application now presents one username/password welcome screen with Sign in and Create account choices. The Worker maps normalized usernames to internal Supabase Auth identifiers, confirms newly created accounts server-side, and returns a Supabase session to the browser client. Supabase persists and refreshes that session; passwords are not stored in browser storage. Existing email accounts can still sign in by entering their email in the username field. Invitation creation now accepts usernames, while legacy email invitations remain compatible. A Durable Object enforces a basic 12-attempts-per-10-minutes limit per IP. No database migration or existing document changes were required.
+
+`pnpm verify:auth` passed with a real temporary hosted account: creation, same-document session restoration after reload, logout, another browser-context login with uppercase username, document ownership and case-insensitive duplicate rejection. Fixture account/document were deleted. `pnpm typecheck`, `pnpm lint`, `pnpm test` (3/3) and `pnpm build` passed. The build's browser secret check passed. Username invitation redemption, password recovery for username-only accounts and physical voice quality were not exercised in this auth update. Local URL: http://localhost:5173. No deployment or push.
+
+Current work is Phase 1. See [Phase 1 report](phase-1-report.md) for the latest application and test status. Earlier Phase 0 and 0.5 entries below preserve their historical evidence.
+
+Phase 0 preparation is implemented in isolated worktree `/mnt/projects/writerflow/writerflow-v2`, local branch `rebuild/writerflow-v2`. Original main checkout and its uncommitted README remain intact; recovery commit `d7e15b1c9c676b2ccfba0824b86d6e2f7b61b106`. No remote push, deployment or production migration performed.
+
+Read [Phase 0 report](phase-0-report.md) for executed checks, limitations and blockers. Read [Phase 1 plan](phase-1-plan.md) before implementing the product; read [Phase 2 plan](phase-2-plan.md) before production work.
+
+Implemented: React/Vite shell, Hono Worker, SQLite Durable Object, real Hocuspocus connection adapter, incremental Yjs storage, focused real-provider compatibility prototypes, custom React Flow prototype, draft RLS schema, development-only diagnostics, project skills, documentation MCP configuration and feature specifications.
+
+Planned in Phase 1: production-grade authentication/authorization, durable save acknowledgment UX, backup/restore protocol, complete Tiptap editor, complete diagram functionality, real service integration, voice UX, assets, export and offline recovery. A working prototype does not establish product completeness.
+
+External verification pending: trusted/restarted Codex MCP attachment; Cloudflare docs endpoint access; Supabase documentation authentication; isolated full Supabase/PostgREST/Storage service; development LiveKit audio connectivity and real provider credentials. No alternative architecture was silently adopted.
+
+Final executed verification: frozen install; strict typecheck; lint; three focused unit tests; one official workerd runtime test; actual Hocuspocus integration; two Chrome tests including two-client diagram positions and LiveKit lazy import; process restart recovery; build; binding generation; deployment dry run. All passed. See report for sizes and optional bufferutil warning. Full service/MCP blockers remain explicit; phase status PARTIAL with verified core runtime and a complete Phase1 blueprint.
+
+## Phase 0.5 integration readiness
+
+Local configuration prepared privately; no required variable names missing. Supabase Auth/JWKS connectivity PASS, hosted writerflow schema not exposed and expected private bucket absent. Reviewed transactional development setup plus isolated RLS/Storage tests PASS; manual SQL Editor installation and hosted user tests pending. Real LiveKit token/API and two-browser synthetic audio RTP PASS, human listening/device test pending. Groq one-request Zod-valid diagram smoke PASS. Existing workerd/Hocuspocus/unit/browser checks PASS. Added verify:env and opt-in verify:voice; production build scans browser artifacts and removes copied private Worker bindings. MCP403/401 are documented tooling limitations and do not block app APIs. Read [Phase0.5 report](phase-0.5-report.md) and [hosted setup](supabase-development.md) before next work. Phase1 has not begun.
+
+## Hosted Supabase verification follow-up
+
+Rechecked the configured development Data API. Both `writerflow-assets` and `writerflow-versions` buckets now exist and are private (authenticated bucket inspection HTTP200). However, even a service-role request with `Accept-Profile: writerflow` returns HTTP406/PGRST106, “Invalid schema: writerflow”. The schema is still unavailable through PostgREST; the generic /rest/v1 URL does not select or expose it.
+
+Added `pnpm verify:supabase`: preflight, temporary owner/editor/viewer/outsider Auth users, user-JWT CRUD/isolation/role checks, Storage permission tests, revocation and cleanup. Execution stopped at schema preflight; no test users or records were created. Those hosted role tests have NOT passed or run yet. Add `writerflow` under Project Settings → Data API → Exposed schemas, preserving existing entries and never exposing `writerflow_private`, then rerun. Confirm the reviewed setup SQL completed. No hosted migration or API settings were changed automatically.
+
+Added read-only `supabase/verify-development.sql` for SQL Editor inspection of tables, actual RLS flags/policies, indexes, constraints, buckets and migration checksums. Data-plane API keys cannot inspect PostgreSQL catalogs directly, so hosted index/catalog verification requires SQL Editor results or scoped SQL access. Do not claim local draft definitions verify hosted indexes. Phase1 remains unstarted.
+
+`pnpm verify:env` rerun completed: frontend configuration, Supabase Auth/JWKS connectivity, private asset bucket discovery, LiveKit token/API, Groq structured diagram request and local workerd health PASS. Database schema access and hosted authorization remain CONFIGURED BUT UNTESTED because of HTTP406. Lint and git diff whitespace checks passed. No additional AI requests or hosted fixture writes were made after that run. Official references: https://supabase.com/docs/guides/api/using-custom-schemas and https://docs.postgrest.org/en/stable/references/errors.html (PGRST106 means schema is absent from exposed db-schemas configuration).
+
+Supabase MCP: supplied endpoint is recorded in project `.codex/config.toml`, registered globally via `codex mcp add`, and OAuth authenticated. `codex mcp list` reports enabled; this already-running conversation has not yet attached the new server, so restart/reopen and run a harmless docs lookup. OAuth scopes include broad database/project access; elicitation skips do not constrain scopes. The MCP ref `ppfponykzvitdjifjasi` differs from the app API host ref `rtkqjxbaocypbxzllinh`; confirm these identify the intended same development project before using MCP database capabilities. Details: [skills and MCP](skills-and-mcp.md#supabase-mcp-setup-2026-12-24).

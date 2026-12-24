@@ -1,0 +1,243 @@
+import type { Graph, GraphNode } from "../../../shared/graph";
+import { buildEdgeGeometry, computeHandleAnchor, nodeBounds, pickBestHandlePair } from "./geometry";
+
+export function bounds(nodes: GraphNode[]) {
+  if (!nodes.length) return { left: -24, top: -24, width: 240, height: 120 };
+  const boxes = nodes.map(nodeBounds);
+  const left = Math.min(...boxes.map((b) => b.x)) - 28;
+  const top = Math.min(...boxes.map((b) => b.y)) - 28;
+  const right = Math.max(...boxes.map((b) => b.x + b.width)) + 28;
+  const bottom = Math.max(...boxes.map((b) => b.y + b.height)) + 28;
+  return { left, top, width: Math.max(180, right - left), height: Math.max(88, bottom - top) };
+}
+
+export default function Preview({ value, sequence }: { value: Graph; sequence: string }) {
+  const { left, top, width, height } = bounds(value.nodes);
+  const lookup = new Map(value.nodes.map((node) => [node.id, node]));
+  const sortedNodes = [...value.nodes].sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0));
+
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      role="img"
+      aria-label="Architecture diagram"
+      viewBox={`${left} ${top} ${width} ${height}`}
+    >
+      <rect x={left} y={top} width={width} height={height} fill="#f7f9f8" />
+      {sortedNodes.map((node) => {
+        const box = nodeBounds(node);
+        const w = box.width;
+        const h = box.height;
+        const strokeColor = node.border ?? "#527578";
+        const strokeW = node.borderWidth ?? 1.5;
+        const fill =
+          node.shape === "text" || node.shape === "freehand" || node.shape === "line"
+            ? "none"
+            : node.shape === "frame"
+              ? (node.fill ?? "#f5f8f7")
+              : (node.fill ?? "#e3f0eb");
+        const textColor = node.textColor ?? "#18332d";
+        const fontSize = node.fontSize ?? 13;
+        const dashArray = node.borderStyle === "dashed" || node.shape === "frame" ? "6 4" : undefined;
+
+        if (node.shape === "line") {
+          const cx = w / 2;
+          const cy = h / 2;
+          const angle = node.lineAngle ?? 0;
+          const arrow = node.lineArrow ?? "single";
+          const lineStroke = node.border ?? "#527578";
+          const lineStart = arrow === "double" ? 10 : 0;
+          const lineEnd = arrow === "none" ? w : w - 10;
+          return (
+            <g
+              key={node.id}
+              transform={`translate(${box.x} ${box.y}) rotate(${angle} ${cx} ${cy})`}
+              opacity={node.opacity ?? 1}
+            >
+              <line
+                x1={lineStart}
+                y1={cy}
+                x2={lineEnd}
+                y2={cy}
+                stroke={lineStroke}
+                strokeWidth={Math.max(1.5, strokeW)}
+                strokeDasharray={node.borderStyle === "dashed" ? "6 4" : undefined}
+              />
+              {arrow !== "none" && (
+                <polygon
+                  points={`${w},${cy} ${w - 10},${cy - 5} ${w - 10},${cy + 5}`}
+                  fill={lineStroke}
+                />
+              )}
+              {arrow === "double" && (
+                <polygon points={`0,${cy} 10,${cy - 5} 10,${cy + 5}`} fill={lineStroke} />
+              )}
+            </g>
+          );
+        }
+
+        const radius = node.radius ?? (node.shape === "rounded" ? 14 : node.shape === "frame" ? 10 : 6);
+        const lines = node.label.split("\n");
+        const textX = node.align === "left" ? 12 : node.align === "right" ? w - 12 : w / 2;
+        const anchor = node.align === "left" ? "start" : node.align === "right" ? "end" : "middle";
+        const baseTextY = node.shape === "frame" ? 18 : h / 2 - ((lines.length - 1) * fontSize * 1.25) / 2;
+
+        return (
+          <g
+            key={node.id}
+            transform={`translate(${box.x} ${box.y})`}
+            opacity={node.opacity ?? 1}
+          >
+            {node.shape === "freehand" && node.points ? (
+              <polyline
+                points={node.points.map((point) => `${point.x},${point.y}`).join(" ")}
+                fill="none"
+                stroke={strokeColor}
+                strokeWidth={Math.max(1.5, strokeW)}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeDasharray={
+                  node.freehandStyle === "dashed"
+                    ? "6 4"
+                    : node.freehandStyle === "dotted"
+                      ? "2 4"
+                      : undefined
+                }
+              />
+            ) : node.shape === "ellipse" ? (
+              <ellipse
+                cx={w / 2}
+                cy={h / 2}
+                rx={w / 2}
+                ry={h / 2}
+                fill={fill}
+                stroke={strokeColor}
+                strokeWidth={strokeW}
+                strokeDasharray={dashArray}
+              />
+            ) : node.shape === "diamond" ? (
+              <polygon
+                points={`${w / 2},0 ${w},${h / 2} ${w / 2},${h} 0,${h / 2}`}
+                fill={fill}
+                stroke={strokeColor}
+                strokeWidth={strokeW}
+                strokeDasharray={dashArray}
+              />
+            ) : node.shape === "text" ? null : (
+              <rect
+                width={w}
+                height={h}
+                rx={radius}
+                fill={fill}
+                fillOpacity={node.shape === "frame" ? 0.45 : 1}
+                stroke={strokeColor}
+                strokeWidth={strokeW}
+                strokeDasharray={dashArray}
+              />
+            )}
+            {node.label && (
+              <text
+                x={node.shape === "frame" ? 14 : textX}
+                y={baseTextY}
+                fill={textColor}
+                textAnchor={node.shape === "frame" ? "start" : anchor}
+                dominantBaseline="middle"
+                fontSize={Math.max(10, Math.min(20, fontSize))}
+                fontWeight={node.fontWeight ?? 600}
+                fontFamily="system-ui, sans-serif"
+              >
+                {lines.map((line, i) => (
+                  <tspan
+                    key={`${sequence}-${node.id}-${i}`}
+                    x={node.shape === "frame" ? 14 : textX}
+                    dy={i === 0 ? 0 : fontSize * 1.25}
+                  >
+                    {line}
+                  </tspan>
+                ))}
+              </text>
+            )}
+          </g>
+        );
+      })}
+      {value.edges.map((edge) => {
+        const a = lookup.get(edge.source);
+        const b = lookup.get(edge.target);
+        if (!a || !b) return null;
+        const fallback = pickBestHandlePair(a, b);
+        const sourceAnchor = computeHandleAnchor(
+          a,
+          edge.sourceHandle ?? fallback.sourceHandle,
+          "right"
+        );
+        const targetAnchor = computeHandleAnchor(
+          b,
+          edge.targetHandle ?? fallback.targetHandle,
+          "left"
+        );
+        const geom = buildEdgeGeometry({
+          sourceX: sourceAnchor.x,
+          sourceY: sourceAnchor.y,
+          targetX: targetAnchor.x,
+          targetY: targetAnchor.y,
+          sourceSide: sourceAnchor.side,
+          targetSide: targetAnchor.side,
+          route: edge.route ?? "free",
+          waypoints: edge.waypoints,
+          labelPosition: edge.labelPosition ?? 0.5
+        });
+        const stroke = edge.stroke ?? "#527578";
+        return (
+          <g key={edge.id ?? `${edge.source}:${edge.target}`}>
+            <path
+              d={geom.path}
+              fill="none"
+              stroke={stroke}
+              strokeWidth={edge.width ?? 2}
+              strokeDasharray={edge.dashed ? "6 4" : undefined}
+            />
+            {edge.arrow !== "none" && (
+              <polygon
+                points="0,0 -9,-4.5 -9,4.5"
+                transform={`translate(${targetAnchor.x} ${targetAnchor.y}) rotate(${geom.endAngle})`}
+                fill={stroke}
+              />
+            )}
+            {edge.arrow === "double" && (
+              <polygon
+                points="0,0 -9,-4.5 -9,4.5"
+                transform={`translate(${sourceAnchor.x} ${sourceAnchor.y}) rotate(${geom.startAngle + 180})`}
+                fill={stroke}
+              />
+            )}
+            {edge.label && (
+              <g transform={`translate(${geom.labelX} ${geom.labelY})`}>
+                <rect
+                  x={-Math.max(24, edge.label.length * 4.2 + 10)}
+                  y={-11}
+                  width={Math.max(48, edge.label.length * 8.4 + 20)}
+                  height={22}
+                  rx={5}
+                  fill="#ffffff"
+                  stroke="#cfd9d6"
+                />
+                <text
+                  x={0}
+                  y={1}
+                  textAnchor="middle"
+                  dominantBaseline="middle"
+                  fill="#285256"
+                  fontSize="11"
+                  fontWeight="600"
+                  fontFamily="system-ui, sans-serif"
+                >
+                  {edge.label}
+                </text>
+              </g>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}

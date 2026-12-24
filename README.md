@@ -1,191 +1,29 @@
-<div align="center">
+# WriterFlow 2.0
 
-<img src="https://capsule-render.vercel.app/api?type=waving&height=220&color=0:0ea5e9,100:8b5cf6&text=WriterFlow&fontColor=ffffff&fontSize=54&fontAlignY=38&desc=Collaborative%20Writing%20%2B%20AI%20Diagrams&descAlignY=58&animation=fadeIn" alt="Animated WriterFlow title banner with blue-to-violet wave background" />
+A collaborative writing and engineering diagram workspace with document voice rooms. The Phase 1 app runs locally. Hosted invitation and version history setup remains open.
 
-<p>
-  <img src="https://readme-typing-svg.demolab.com?font=Inter&weight=600&size=20&duration=2800&pause=1200&color=38BDF8&center=true&vCenter=true&width=860&lines=Real-time+collaborative+writing;AI-powered+diagram+generation;Built+with+Next.js%2C+Yjs%2C+Hocuspocus%2C+and+Supabase" alt="Animated typing subtitle describing WriterFlow core capabilities" />
-</p>
+## Run locally
 
-<p>
-  <img src="https://img.shields.io/badge/Next.js-14-black?logo=next.js" alt="Technology badge for Next.js 14" />
-  <img src="https://img.shields.io/badge/React-18-149eca?logo=react" alt="Technology badge for React 18" />
-  <img src="https://img.shields.io/badge/TypeScript-5-3178c6?logo=typescript&logoColor=white" alt="Technology badge for TypeScript 5" />
-  <img src="https://img.shields.io/badge/Yjs-Realtime-16a34a" alt="Technology badge for Yjs realtime collaboration" />
-  <img src="https://img.shields.io/badge/Supabase-Backend-3ecf8e?logo=supabase&logoColor=white" alt="Technology badge for Supabase backend" />
-</p>
+Use Node 22 LTS (tested 22.23.4) and pinned pnpm 10.32.1. If pnpm is absent, use `npx pnpm@10.32.1` in place of `pnpm`.
 
-</div>
-
-# WriterFlow
-
-WriterFlow is a collaborative document editor for teams that want writing, diagramming, and real-time editing in one place. It combines a Tiptap-based editor with Excalidraw blocks, Yjs synchronization, and AI-assisted diagram generation.
-
-<p>
-  <img src="https://capsule-render.vercel.app/api?type=waving&height=60&section=header&text=&fontSize=0&color=0:0ea5e9,100:8b5cf6&animation=twinkling" alt="Animated divider introducing live demo section" />
-</p>
-
-## Live Demo
-
-**Production URL:** https://pruthvi.tech
-
-The project is live and running in production.
-
-<p>
-  <img src="https://capsule-render.vercel.app/api?type=waving&height=60&section=header&text=&fontSize=0&color=0:22c55e,100:06b6d4&animation=twinkling" alt="Animated divider introducing project purpose section" />
-</p>
-
-## What this project does
-
-WriterFlow reduces context-switching during planning and documentation. Instead of jumping between a text editor, whiteboard app, and separate collaboration tools, teams can:
-
-- write and structure documents,
-- generate or draw diagrams inline,
-- collaborate with live cursors and presence,
-- and keep the entire workflow persisted in one system.
-
-<p>
-  <img src="https://capsule-render.vercel.app/api?type=waving&height=60&section=header&text=&fontSize=0&color=0:8b5cf6,100:0ea5e9&animation=twinkling" alt="Animated divider introducing features section" />
-</p>
-
-## Features
-
-- **Real-time collaboration:** multi-user editing with live presence and collaborative cursors.
-- **Rich text editing:** headings, lists, code blocks, quotes, and formatting controls.
-- **Inline diagrams:** Excalidraw canvas blocks directly inside documents.
-- **AI diagram generation:** convert natural language prompts into structured diagram elements.
-- **Authentication and protected routes:** secure sessions and controlled document actions.
-- **Document workflow:** create, list, open, edit, save, share links, and PDF export.
-- **Animated UI:** motion-based landing interactions, smooth transitions, and responsive polish.
-
-<p>
-  <img src="https://capsule-render.vercel.app/api?type=waving&height=60&section=header&text=&fontSize=0&color=0:f59e0b,100:ef4444&animation=twinkling" alt="Animated divider introducing animation strategy section" />
-</p>
-
-## Animations and UI direction
-
-The current product already uses animation in key user-facing surfaces. To keep the experience smooth and readable, animation should stay purposeful:
-
-- micro-interactions for toolbar and editor actions,
-- clear transition states for loading/syncing/reconnecting,
-- subtle collaborative feedback for presence and cursor changes,
-- and consistent motion timing across landing, dashboard, and editor views.
-
-<p>
-  <img src="https://capsule-render.vercel.app/api?type=waving&height=60&section=header&text=&fontSize=0&color=0:14b8a6,100:6366f1&animation=twinkling" alt="Animated divider introducing tech stack section" />
-</p>
-
-## Tech Stack
-
-### Frontend
-- Next.js 14 (App Router)
-- React 18
-- TypeScript
-- Tailwind CSS
-- Radix UI
-
-### Editor and Collaboration
-- Tiptap
-- Yjs
-- Hocuspocus (provider + dedicated collaboration server)
-- Excalidraw
-
-### Backend and Data
-- Next.js route handlers
-- Supabase (Auth + Postgres)
-- Zod validation
-- jose (JWT for collaboration tokens)
-
-### AI
-- Groq Chat Completions API
-
-### Deployment / Infrastructure
-- Docker + Docker Compose
-- Nginx reverse proxy
-- AWS EC2
-
-<p>
-  <img src="https://capsule-render.vercel.app/api?type=waving&height=60&section=header&text=&fontSize=0&color=0:10b981,100:3b82f6&animation=twinkling" alt="Animated divider introducing project structure section" />
-</p>
-
-## Project Structure
-
-```text
-app/                      Next.js pages, layouts, and API route handlers
-components/               UI, landing, editor, auth, and diagram components
-hooks/                    Collaboration, editor state, and document hooks
-lib/                      Auth, env, database access, and collaboration utilities
-collaboration-server/     Hocuspocus WebSocket collaboration backend
-supabase/migrations/      SQL schema and RLS migrations
-nginx/                    Reverse proxy and SSL configuration
-scripts/                  Deployment and server setup helpers
+```sh
+cd /mnt/projects/writerflow/writerflow-v2
+pnpm install --frozen-lockfile
+pnpm dev
 ```
 
-<p>
-  <img src="https://capsule-render.vercel.app/api?type=waving&height=60&section=header&text=&fontSize=0&color=0:0ea5e9,100:9333ea&animation=twinkling" alt="Animated divider introducing local setup section" />
-</p>
+Open http://localhost:5173 . Vite starts the React app, Hono API and local Cloudflare Durable Objects. Use a separate development Supabase project for authenticated workflows. Copy `.env.example` to `.env.local` and `.dev.vars.example` to `.dev.vars` when configuring development Supabase, AI and voice; see [environment](docs/environment.md). Never use production secrets for tests.
 
-## Local Setup
+Apply the reviewed [development setup SQL](supabase/setup-development.sql) in the development project's SQL Editor and expose `writerflow` in Data API settings. Keep `writerflow_private` unexposed. Enable the local app origin in Auth redirect settings. Existing managed setups receive the additive Phase 1 migration through this same script.
 
-1. Install dependencies
+Create an account with a unique username and password, or sign in with an existing username. Existing accounts created with an email can enter that email in the username field to retain access to their documents. The owner can invite another username to a document. Diagram generation and live voice use separately configured development providers. Check the [Phase 1 report](docs/phase-1-report.md) for workflows verified on the hosted development project and those still pending.
 
-   - `npm ci`
-   - `npm --prefix collaboration-server ci`
+## Verification and next work
 
-2. Configure environment files
+`pnpm check` runs static checks, focused tests and build. `node scripts/verify-browser-app.mjs` uses temporary hosted development Auth users for browser testing. With the local server running, `pnpm test:integration` exercises real Hocuspocus providers. See [testing](docs/testing.md) and package.json for other executable scripts. Cloudflare dry-run does not deploy resources.
 
-   - copy `.env.example` to `.env.local`
-   - copy `collaboration-server/.env.example` to `collaboration-server/.env`
+Start with [AGENTS.md](AGENTS.md), [progress](docs/progress.md) and the [documentation index](docs/README.md). The [Phase 1 plan](docs/phase-1-plan.md) specifies the full local product; the [Phase 2 plan](docs/phase-2-plan.md) specifies deployment and production validation.
 
-3. Run both services
+## Recovery
 
-   - `npm run dev`
-   - `npm run collab:dev`
-
-4. Open `http://localhost:3000`
-
-<p>
-  <img src="https://capsule-render.vercel.app/api?type=waving&height=60&section=header&text=&fontSize=0&color=0:f97316,100:ec4899&animation=twinkling" alt="Animated divider introducing deployment section" />
-</p>
-
-## Deployment
-
-Production is hosted on **AWS EC2** using a containerized architecture:
-
-- Next.js app container
-- dedicated Hocuspocus collaboration container
-- Nginx for reverse proxy and TLS termination
-
-Supporting infrastructure files are included in this repository, including `Dockerfile`, `docker-compose.yml`, and Nginx configuration.
-
-<p>
-  <img src="https://capsule-render.vercel.app/api?type=waving&height=60&section=header&text=&fontSize=0&color=0:22c55e,100:06b6d4&animation=twinkling" alt="Animated divider introducing future improvements section" />
-</p>
-
-## Future Improvements
-
-- Expand animation consistency across dashboard and editor states.
-- Improve perceived performance for large collaborative documents.
-- Enhance version history and restore UX.
-- Add richer AI diagram controls (layout presets and refinement actions).
-
-<p>
-  <img src="https://capsule-render.vercel.app/api?type=waving&height=60&section=header&text=&fontSize=0&color=0:6366f1,100:8b5cf6&animation=twinkling" alt="Animated divider introducing development notes section" />
-</p>
-
-## Development Notes
-
-Some parts of this project were built with assistance from **Codex** during development.
-
-<p>
-  <img src="https://capsule-render.vercel.app/api?type=waving&height=60&section=header&text=&fontSize=0&color=0:64748b,100:334155&animation=twinkling" alt="Animated divider introducing license section" />
-</p>
-
-## License
-
-Package metadata currently uses the **ISC** license.
-
-<div align="center">
-
-<img src="https://capsule-render.vercel.app/api?type=waving&height=120&section=footer&color=0:0ea5e9,100:8b5cf6&animation=fadeIn" alt="Animated footer wave for README closing" />
-
-</div>
+This rebuild lives on local branch `rebuild/writerflow-v2` in a separate worktree. Original committed source remains at `d7e15b1c9c676b2ccfba0824b86d6e2f7b61b106`; original checkout `/mnt/projects/writerflow/Collaborative-Editor` retains its uncommitted README. Legacy migrations remain untouched. Hosted verification used isolated fixtures. The old EC2 deployment workflow is removed from this rebuild. [Legacy audit](docs/legacy-audit.md) and [migration plan](docs/migration-plan.md) document content preservation.

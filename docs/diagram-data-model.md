@@ -1,0 +1,11 @@
+# Diagram data contract
+
+Versioned graph contract: diagram has ID/schemaVersion; nodes keyed by stable ID contain kind, position, dimensions, parentId, zIndex, text/style and optional assetId; edges keyed by stable ID contain source/target IDs and handle IDs, routing, waypoints, arrows, label/style. Only finite bounded coordinates/dimensions are valid. Validate references, ID uniqueness, maximum counts and acyclic parent hierarchy.
+
+Logical Yjs shape: diagrams -> diagram -> nodes, edges and settings. The prototype uses deterministic top-level names `diagram:<id>:nodes` and `diagram:<id>:edges` with nested field maps. This avoids two offline clients racing to replace a newly-created nested diagram map. Keep this physical naming unless serialized server initialization is implemented; a nested `diagrams: Y.Map<Y.Map>` created independently by both clients can lose one branch. Each node has independent shared fields or nested maps for position/style. Concurrent label edit and movement must both survive. Never set an entire diagram JSON value for a node move. Multi-entity operations use one transaction. Remote changes patch only affected render records.
+
+Local only: zoom, viewport, hover, open panels and measured React Flow internals. Awareness: temporary selection/cursor/drag preview. Binary data never enters Yjs; use private asset IDs. Deleted nodes remove incident edges in one transaction; disconnected imports report validation errors. New IDs are generated for duplicated node sets and all internal references remapped.
+
+Schema contract is independent of React Flow's internal Node type, allowing migrations/export without importing the engine. Versioned editable JSON includes assets manifest but no embedded credential URLs. See [diagram engine](diagram-engine.md).
+
+Creation invariant: a new node ID is unique to its creating transaction. Two disconnected clients must not independently initialize the same node ID with different Y.Map objects. Editing existing synchronized node fields is merge-safe; template/initial graph creation must be server-serialized or use distinct IDs and idempotent initialization. Add a concurrent first-open/bootstrap test before seeding product templates.

@@ -1,0 +1,232 @@
+import {
+  ArrowRight,
+  ChevronUp,
+  Circle,
+  Cloud,
+  Database,
+  Diamond,
+  Frame,
+  Globe,
+  Hand,
+  HardDrive,
+  Image as ImageIcon,
+  Layers,
+  Lock,
+  Minus,
+  MousePointer2,
+  Pencil,
+  RectangleHorizontal,
+  Server,
+  Shapes,
+  Square,
+  Type,
+  User
+} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { memo, useState } from "react";
+import type { ShapeKind } from "../../../shared/graph";
+import { EDGE_COLORS } from "./geometry";
+
+export type PencilStyle = "solid" | "dashed" | "dotted";
+export type PencilSettings = { color: string; thickness: number; style: PencilStyle };
+export type DiagramTool =
+  | "hand"
+  | "select"
+  | "arrow"
+  | "pencil"
+  | Exclude<ShapeKind, "freehand">;
+
+type ToolDef = {
+  tool: DiagramTool;
+  label: string;
+  shortcut: string;
+  icon: LucideIcon;
+  draggableShape?: ShapeKind;
+  separatorBefore?: boolean;
+};
+
+const PRIMARY_TOOLS: readonly ToolDef[] = [
+  { tool: "hand", label: "Hand (pan)", shortcut: "H", icon: Hand },
+  { tool: "select", label: "Select", shortcut: "V", icon: MousePointer2, separatorBefore: true },
+  { tool: "rectangle", label: "Rectangle", shortcut: "R", icon: Square, draggableShape: "rectangle" },
+  {
+    tool: "rounded",
+    label: "Rounded rectangle",
+    shortcut: "U",
+    icon: RectangleHorizontal,
+    draggableShape: "rounded"
+  },
+  { tool: "ellipse", label: "Ellipse", shortcut: "O", icon: Circle, draggableShape: "ellipse" },
+  { tool: "diamond", label: "Diamond", shortcut: "D", icon: Diamond, draggableShape: "diamond" },
+  { tool: "arrow", label: "Connector arrow", shortcut: "A", icon: ArrowRight, separatorBefore: true },
+  { tool: "line", label: "Line", shortcut: "L", icon: Minus, draggableShape: "line" },
+  { tool: "pencil", label: "Freehand draw", shortcut: "P", icon: Pencil },
+  { tool: "text", label: "Text", shortcut: "T", icon: Type, draggableShape: "text", separatorBefore: true },
+  { tool: "frame", label: "Frame", shortcut: "F", icon: Frame, draggableShape: "frame" },
+  { tool: "image", label: "Image", shortcut: "I", icon: ImageIcon, draggableShape: "image" }
+];
+
+const ARCH_SHAPES: readonly {
+  shape: Exclude<ShapeKind, "freehand">;
+  label: string;
+  icon: LucideIcon;
+}[] = [
+  { shape: "service", label: "Service", icon: Server },
+  { shape: "database", label: "Database", icon: Database },
+  { shape: "cloud", label: "Cloud", icon: Cloud },
+  { shape: "api", label: "API Gateway", icon: Globe },
+  { shape: "queue", label: "Queue", icon: Layers },
+  { shape: "cache", label: "Cache", icon: HardDrive },
+  { shape: "user", label: "Client / User", icon: User },
+  { shape: "lock", label: "Auth / Lock", icon: Lock }
+];
+
+export const TOOL_SHORTCUTS: ReadonlyMap<string, DiagramTool> = new Map(
+  PRIMARY_TOOLS.map((item) => [item.shortcut.toLowerCase(), item.tool])
+);
+
+export const DiagramToolbar = memo(function DiagramToolbar({
+  activeTool,
+  onSelectTool,
+  pencilSettings,
+  onPencilSettingsChange
+}: {
+  activeTool: DiagramTool;
+  onSelectTool: (tool: DiagramTool) => void;
+  pencilSettings: PencilSettings;
+  onPencilSettingsChange: (next: PencilSettings) => void;
+}) {
+  const [archOpen, setArchOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const isArchActive = ARCH_SHAPES.some((item) => item.shape === activeTool);
+
+  return (
+    <div className="diagram-toolbar-anchor">
+      {activeTool === "pencil" && (
+        <div className="diagram-pencil-popover" role="group" aria-label="Freehand stroke options">
+          <div className="diagram-swatch-row">
+            {EDGE_COLORS.map((color) => (
+              <button
+                key={color}
+                type="button"
+                className={`diagram-color-dot ${pencilSettings.color === color ? "is-active" : ""}`}
+                style={{ background: color }}
+                aria-label={`Stroke color ${color}`}
+                onClick={() => onPencilSettingsChange({ ...pencilSettings, color })}
+              />
+            ))}
+          </div>
+          <label className="diagram-mini-range">
+            <span>{pencilSettings.thickness}px</span>
+            <input
+              type="range"
+              min="1"
+              max="10"
+              step="0.5"
+              value={pencilSettings.thickness}
+              aria-label="Freehand thickness"
+              onChange={(e) =>
+                onPencilSettingsChange({ ...pencilSettings, thickness: Number(e.target.value) })
+              }
+            />
+          </label>
+          <div className="diagram-segmented">
+            {(["solid", "dashed", "dotted"] as const).map((style) => (
+              <button
+                key={style}
+                type="button"
+                aria-pressed={pencilSettings.style === style}
+                onClick={() => onPencilSettingsChange({ ...pencilSettings, style })}
+              >
+                {style}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {archOpen && (
+        <div className="diagram-arch-popover" role="menu" aria-label="Architecture components">
+          <span className="diagram-popover-hint">Click or drag onto canvas</span>
+          <div className="diagram-arch-grid">
+            {ARCH_SHAPES.map(({ shape, label, icon: Icon }) => (
+              <button
+                key={shape}
+                type="button"
+                role="menuitem"
+                draggable
+                className={activeTool === shape ? "is-active" : ""}
+                onDragStart={(e) => {
+                  e.dataTransfer.setData("application/writerflow-shape", shape);
+                  e.dataTransfer.effectAllowed = "copy";
+                }}
+                onClick={() => {
+                  onSelectTool(shape);
+                  setArchOpen(false);
+                }}
+              >
+                <Icon size={16} />
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div
+        className={`diagram-floating-toolbar ${collapsed ? "is-collapsed" : ""}`}
+        role="toolbar"
+        aria-label="Diagram tools"
+      >
+        <button
+          type="button"
+          className="diagram-toolbar-collapse"
+          aria-label={collapsed ? "Expand tools" : "Collapse tools"}
+          aria-expanded={!collapsed}
+          onClick={() => setCollapsed((v) => !v)}
+        >
+          <ChevronUp size={16} />
+        </button>
+
+        <div className="diagram-toolbar-items">
+          {PRIMARY_TOOLS.map(({ tool, label, shortcut, icon: Icon, draggableShape, separatorBefore }) => (
+            <div key={tool} className="diagram-tool-slot">
+              {separatorBefore && <span className="diagram-tool-sep" aria-hidden="true" />}
+              <button
+                type="button"
+                className={`diagram-tool-btn ${activeTool === tool ? "is-active" : ""}`}
+                title={`${label} (${shortcut})${draggableShape ? " · Click or drag to canvas" : ""}`}
+                aria-label={`${label}, shortcut ${shortcut}`}
+                aria-pressed={activeTool === tool}
+                draggable={Boolean(draggableShape)}
+                onDragStart={(e) => {
+                  if (!draggableShape) return;
+                  e.dataTransfer.setData("application/writerflow-shape", draggableShape);
+                  e.dataTransfer.effectAllowed = "copy";
+                }}
+                onClick={() => {
+                  setArchOpen(false);
+                  onSelectTool(tool);
+                }}
+              >
+                <Icon size={18} strokeWidth={1.85} />
+                <kbd>{shortcut}</kbd>
+              </button>
+            </div>
+          ))}
+          <span className="diagram-tool-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className={`diagram-tool-btn ${isArchActive || archOpen ? "is-active" : ""}`}
+            title="Architecture icons"
+            aria-label="Architecture icons"
+            aria-expanded={archOpen}
+            onClick={() => setArchOpen((v) => !v)}
+          >
+            <Shapes size={18} strokeWidth={1.85} />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+});

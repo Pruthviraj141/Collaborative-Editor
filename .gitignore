@@ -1,42 +1,22 @@
-# Dependencies
 node_modules/
-**/node_modules/
-
-# Next.js / build outputs
-.next/
-out/
 dist/
-build/
-.turbo/
-coverage/
-*.tsbuildinfo
-auth.json
-
-# Environment & secrets (never commit)
+.wrangler/
 .env
-.env.local
-.env.production
-.env.*.local
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+playwright-report/
+test-results/
+*.local
 
-# Logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-
-# OS files
-.DS_Store
-Thumbs.db
-
-# SSL certs / keys (never commit)
-*.pem
-*.key
-*.cert
-nginx/ssl/*.pem
-
-# Docker local overrides
-docker-compose.override.yml
-
-# Platform / deployment metadata
-.vercel/
+# WriterFlow 2.0 local runtime and secrets
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.wrangler/
+.env.*
+!.env.example
+playwright-report/
+test-results/
