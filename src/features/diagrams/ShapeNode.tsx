@@ -237,10 +237,10 @@ export const ShapeNode = memo(function ShapeNode({
           ? `${data.radius ?? 10}px`
           : `${data.radius ?? 6}px`;
   const textColor =
-    data.textColor || (shape !== "text" && shape !== "frame")
+    data.textColor || (shape !== "text" && (shape !== "frame" || data.fill !== "transparent"))
       ? diagramPaint("text", data.textColor ?? DEFAULT_DIAGRAM_SWATCH.textColor)
       : "var(--ink)";
-  const fontSize = data.fontSize ?? 13;
+  const fontSize = data.fontSize ?? 25;
   const fontWeight = data.fontWeight ?? (shape === "frame" ? 600 : 500);
   const align = data.align ?? (shape === "frame" ? "left" : "center");
 

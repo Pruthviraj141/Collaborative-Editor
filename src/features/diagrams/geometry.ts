@@ -31,6 +31,7 @@ export const SHAPE_SWATCHES: readonly Swatch[] = [
   { name: "Lavender", fill: "#eceaff", border: "#7d77c2", textColor: "#282552" },
   { name: "Rose", fill: "#ffe4ea", border: "#c26c82", textColor: "#4f1e2b" },
   { name: "Slate", fill: "#eef2f5", border: "#7c8b99", textColor: "#1f2933" },
+  { name: "Teal", fill: "#d7efec", border: "#488c87", textColor: "#163c3a" },
   { name: "Deep Teal", fill: "#176451", border: "#0f4739", textColor: "#ffffff" },
   { name: "Ink", fill: "#202927", border: "#101615", textColor: "#ffffff" },
   { name: "Paper", fill: "#ffffff", border: "#4e5d5a", textColor: "#18232e" }
@@ -41,10 +42,10 @@ export const EDGE_COLORS = [
   "#527578",
   "#176451",
   "#0369a1",
-  "#7c3aed",
-  "#b45309",
-  "#be123c",
-  "#334155"
+  "#9183bd",
+  "#b48a4f",
+  "#b86f79",
+  "#8190a2"
 ] as const;
 
 export function defaultNodeDimensions(shape: ShapeKind = "rectangle"): {
@@ -53,19 +54,19 @@ export function defaultNodeDimensions(shape: ShapeKind = "rectangle"): {
 } {
   switch (shape) {
     case "frame":
-      return { width: 340, height: 220 };
+      return { width: 500, height: 340 };
     case "diamond":
-      return { width: 128, height: 128 };
+      return { width: 210, height: 210 };
     case "ellipse":
-      return { width: 140, height: 84 };
+      return { width: 240, height: 130 };
     case "text":
-      return { width: 156, height: 42 };
+      return { width: 250, height: 64 };
     case "line":
       return { width: 180, height: 28 };
     case "image":
       return { width: 220, height: 150 };
     default:
-      return { width: 164, height: 68 };
+      return { width: 260, height: 108 };
   }
 }
 

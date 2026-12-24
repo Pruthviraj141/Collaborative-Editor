@@ -54,6 +54,7 @@ import { errorMessage, type Api, type DocumentAccess } from "../../lib/api";
 import { randomId, setDiagramTitle } from "../../../shared/diagrams";
 import type { Graph } from "../../../shared/graph";
 import { appendGraph, useDiagramTitle, useGraph } from "../diagrams/model";
+import { styleGeneratedGraph } from "../diagrams/generatedStyle";
 import Preview from "../diagrams/Preview";
 import History from "./History";
 import ShareModal from "./ShareModal";
@@ -641,7 +642,7 @@ function WritingRoom({
     (value?: Graph) => {
       if (!editor?.isEditable) return;
       const diagramId = randomId();
-      if (value) appendGraph(room.doc, diagramId, value);
+      if (value) appendGraph(room.doc, diagramId, styleGeneratedGraph(value));
       editor.chain().focus().insertContent({ type: "diagram", attrs: { diagramId } }).run();
       if (!value) openDiagram(diagramId);
     },

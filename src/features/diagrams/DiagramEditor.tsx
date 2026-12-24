@@ -508,6 +508,7 @@ function DiagramWorkspace({
       const maxLayer = value.nodes.reduce((m, n) => Math.max(m, n.layer ?? 0), 0);
       const fields: Record<string, unknown> = {
         label: opts?.label ?? defaultNodeLabel(shape),
+        fontSize: 25,
         shape,
         x: Math.round(pos.x),
         y: Math.round(pos.y),

@@ -159,6 +159,15 @@ export function DiagramInspector({
         {showTypography && (
           <div className="diagram-inspector-section">
             <label className="diagram-field-label">
+              Text color
+              <input
+                type="color"
+                aria-label="Text color"
+                value={node.textColor ?? DEFAULT_DIAGRAM_SWATCH.textColor}
+                onChange={(e) => onPatchNode(node.id, { textColor: e.target.value })}
+              />
+            </label>
+            <label className="diagram-field-label">
               Label
               <input
                 value={node.label}
@@ -329,13 +338,13 @@ export function DiagramInspector({
               </div>
             </div>
             <label className="diagram-range-field">
-              <span>Font size ({node.fontSize ?? 13}px)</span>
+              <span>Font size ({node.fontSize ?? 25}px)</span>
               <input
                 type="range"
                 min="10"
                 max="32"
                 step="1"
-                value={node.fontSize ?? 13}
+                value={node.fontSize ?? 25}
                 onChange={(e) => onPatchNode(node.id, { fontSize: Number(e.target.value) })}
               />
             </label>
@@ -464,6 +473,12 @@ export function DiagramInspector({
               />
             ))}
           </div>
+          <label className="diagram-field-label">
+            Custom connector color
+            <input type="color" aria-label="Connector color"
+              value={selectedEdge.stroke ?? "#738da9"}
+              onChange={(e) => onPatchEdge(selectedEdge.id!, { stroke: e.target.value })} />
+          </label>
           <label className="diagram-range-field">
             <span>Thickness ({selectedEdge.width ?? 2}px)</span>
             <input

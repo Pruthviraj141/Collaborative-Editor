@@ -1,5 +1,6 @@
 import type { Graph } from "../../../shared/graph";
 import { layoutGraph } from "../../../shared/layout";
+import { styleGeneratedGraph } from "./generatedStyle";
 
 export type TemplateCategory =
   | "Software Architecture"
@@ -1099,7 +1100,7 @@ const layoutCache = new Map<string, Graph>();
 export function getLaidOutTemplate(template: DiagramTemplate): Graph {
   const cached = layoutCache.get(template.id);
   if (cached) return cached;
-  const computed = layoutGraph(template.graph, { force: true, createFrames: true });
+  const computed = styleGeneratedGraph(layoutGraph(template.graph, { force: true, createFrames: true }));
   layoutCache.set(template.id, computed);
   return computed;
 }

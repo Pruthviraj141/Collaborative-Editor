@@ -2,40 +2,56 @@
 
 :root {
   color-scheme: light;
-  --canvas: #f5f5f0;
-  --diagram-canvas: #101011;
-  --diagram-fill: #252527;
-  --diagram-frame: #19191b;
-  --diagram-stroke: #ebebef;
-  --diagram-text: #fafafa;
-  --diagram-grid: #414145;
-  --diagram-icon-plate: #d8d8dd;
-  --surface: #fffefa;
-  --ink: #1e2725;
-  --muted: #566461;
-  --accent: #176451;
+  --canvas: #f3f5f7;
+  --surface: #fcfcfa;
+  --ink: #28313d;
+  --muted: #616e7d;
+  --border: #dce2e9;
+  --border-strong: #9baabb;
+  --soft: #e8edf3;
+  --accent: #466d99;
+  --accent-hover: #385b84;
   --accent-ink: #ffffff;
-  --error-ink: #a62e29;
-  --border: #d9dfd8;
-  --soft: #e8f0eb;
-  --shadow: 0 8px 24px rgb(22 38 33 / 10%), 0 1px 3px rgb(22 38 33 / 6%);
+  --error-ink: #a34840;
+  --warning-ink: #93652f;
+  --success-ink: #59745e;
+  --on-color: #ffffff;
+  --overlay: rgb(20 21 19 / 48%);
+  --shadow: 0 8px 24px rgb(20 21 19 / 9%), 0 1px 3px rgb(20 21 19 / 5%);
+  --shadow-small: 0 1px 3px rgb(20 21 19 / 12%);
+  --diagram-paper: #f8f8f5;
+  --diagram-canvas: #141b24;
+  --diagram-fill: #293749;
+  --diagram-frame: #1b2939;
+  --diagram-stroke: #abc0d9;
+  --diagram-text: #efede7;
+  --diagram-grid: #334154;
+  --diagram-icon-plate: #dbe4ef;
+  --diagram-selection: rgb(208 210 200 / 8%);
   font-family: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
   color: var(--ink);
   background: var(--canvas);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #121212;
-  --surface: #1c1c1e;
-  --ink: #f2f2f3;
-  --muted: #b2b2b9;
-  --accent: #80d1b2;
-  --accent-ink: #0e211a;
-  --error-ink: #ffa49c;
-  --border: #3b3b40;
-  --soft: #29292d;
-  --shadow: 0 10px 28px rgb(0 0 0 / 38%);
+  --canvas: #15191f;
+  --surface: #1d232c;
+  --ink: #efede7;
+  --muted: #a4aebb;
+  --border: #343e4c;
+  --border-strong: #63748a;
+  --soft: #283241;
+  --accent: #9db9dc;
+  --accent-hover: #b1c9e6;
+  --accent-ink: #172438;
+  --error-ink: #d89b92;
+  --warning-ink: #c2a67d;
+  --success-ink: #9eaf99;
+  --overlay: rgb(8 9 8 / 66%);
+  --shadow: 0 12px 32px rgb(0 0 0 / 25%), 0 1px 4px rgb(0 0 0 / 18%);
+  --shadow-small: 0 1px 3px rgb(0 0 0 / 18%);
 }
 
 * {
@@ -96,8 +112,7 @@ button.primary {
 }
 
 button.primary:hover:not(:disabled) {
-  filter: brightness(0.92);
-  background: var(--accent);
+  background: var(--accent-hover);
 }
 
 button.primary-soft {
@@ -108,7 +123,7 @@ button.primary-soft {
 }
 
 button.danger {
-  color: #c94940;
+  color: var(--error-ink);
 }
 
 button.icon-btn,
@@ -150,12 +165,12 @@ label > select {
 h1 {
   max-width: none;
   margin: 0;
-  font-weight: 680;
+  font-weight: 650;
   line-height: 1.12;
 }
 
 h2 {
-  font-weight: 640;
+  font-weight: 600;
   margin: 0;
 }
 
@@ -338,7 +353,7 @@ h2 {
 }
 
 .document-card:hover {
-  border-color: var(--accent);
+  border-color: var(--border-strong);
   background: color-mix(in srgb, var(--surface) 85%, var(--soft));
 }
 
@@ -719,8 +734,8 @@ h2 {
 }
 
 .save-badge.is-error {
-  color: #c94940;
-  background: color-mix(in srgb, #c94940 12%, transparent);
+  color: var(--error-ink);
+  background: color-mix(in srgb, var(--error-ink) 10%, transparent);
 }
 
 .document-actions {
@@ -793,16 +808,16 @@ h2 {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #d97706;
+  background: var(--warning-ink);
 }
 
 .voice-dot.is-live {
-  background: #16a34a;
-  box-shadow: 0 0 0 2px rgb(22 163 74 / 25%);
+  background: var(--success-ink);
+  box-shadow: none;
 }
 
 .voice-dot.is-reconnecting {
-  background: #d97706;
+  background: var(--warning-ink);
   animation: wf-pulse 1.1s ease-in-out infinite;
 }
 
@@ -834,8 +849,8 @@ h2 {
 }
 
 .voice-avatar.is-speaking {
-  border-color: #16a34a;
-  box-shadow: 0 0 0 2px rgb(22 163 74 / 28%);
+  border-color: var(--success-ink);
+  box-shadow: none;
 }
 
 .voice-mic-btn {
@@ -855,7 +870,7 @@ h2 {
 .voice-leave-btn {
   padding: 4px 6px;
   border-radius: 999px;
-  color: #c94940;
+  color: var(--error-ink);
 }
 
 .voice-device-wrap {
@@ -891,8 +906,8 @@ h2 {
   padding: 9px 11px;
   border-radius: 9px;
   background: var(--surface);
-  border: 1px solid #c94940;
-  color: #c94940;
+  border: 1px solid var(--error-ink);
+  color: var(--error-ink);
   font-size: 12px;
   line-height: 1.4;
   white-space: normal;
@@ -901,7 +916,7 @@ h2 {
 
 .voice-error-popover button {
   padding: 2px;
-  color: #c94940;
+  color: var(--error-ink);
   flex: none;
 }
 
@@ -1047,7 +1062,7 @@ h2 {
   background: var(--surface);
   border-radius: 10px;
   padding: clamp(24px, 4vw, 52px) clamp(20px, 5vw, 64px);
-  box-shadow: 0 2px 10px rgb(20 30 26 / 4%);
+  box-shadow: none;
 }
 
 .document-title-field {
@@ -1334,7 +1349,7 @@ h2 {
   position: absolute;
   left: -1px;
   top: -1.45em;
-  color: #fff;
+  color: var(--on-color);
   padding: 1px 5px;
   border-radius: 4px;
   font: 600 10.5px system-ui, sans-serif;
@@ -1454,7 +1469,7 @@ h2 {
   position: fixed;
   inset: 0;
   z-index: 45;
-  background: rgb(16 24 21 / 46%);
+  background: var(--overlay);
   backdrop-filter: blur(2px);
   display: grid;
   place-items: center;
@@ -1507,7 +1522,7 @@ h2 {
 }
 
 .native-modal::backdrop {
-  background: rgb(16 24 21 / 52%);
+  background: var(--overlay);
 }
 
 .share-modal {
@@ -1780,8 +1795,8 @@ h2 {
   padding: 7px 12px;
   border-radius: 8px;
   background: var(--surface);
-  border: 1px solid #c94940;
-  color: #c94940;
+  border: 1px solid var(--error-ink);
+  color: var(--error-ink);
   font-size: 13px;
   box-shadow: var(--shadow);
 }
@@ -1811,7 +1826,7 @@ h2 {
 
 :root[data-theme="dark"] .diagram-stage .react-flow {
   --xy-background-pattern-color: var(--diagram-grid);
-  --xy-selection-background-color: rgb(235 235 239 / 7%);
+  --xy-selection-background-color: var(--diagram-selection);
   --xy-selection-border: 1px solid var(--diagram-stroke);
   --xy-attribution-background-color: var(--surface);
 }
@@ -1825,11 +1840,11 @@ h2 {
 }
 
 .diagram-node-shell.is-selected .diagram-shape-body:not(.shape-diamond) {
-  box-shadow: 0 0 0 2px var(--accent), 0 4px 12px rgb(20 60 48 / 14%);
+  box-shadow: 0 0 0 1px var(--accent);
 }
 
 .diagram-node-shell.is-target-highlight .diagram-shape-body {
-  box-shadow: 0 0 0 3px var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
 }
 
 .diagram-shape-svg,
@@ -1982,9 +1997,9 @@ h2 {
   height: 14px;
   padding: 0;
   border-radius: 50%;
-  background: #fff;
+  background: var(--surface);
   border: 2px solid var(--accent);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 22%);
+  box-shadow: var(--shadow-small);
   cursor: grab;
   z-index: 5;
 }
@@ -2024,7 +2039,7 @@ h2 {
   border-radius: 50%;
   background: var(--surface);
   border: 2px solid var(--accent);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 20%);
+  box-shadow: var(--shadow-small);
 }
 
 .diagram-node-shell:hover .diagram-handle.react-flow__handle,
@@ -2069,9 +2084,9 @@ h2 {
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 2px 8px;
-  font-size: 11.5px;
+  font-size: 18px;
   font-weight: 500;
-  box-shadow: 0 1px 4px rgb(0 0 0 / 10%);
+  box-shadow: var(--shadow-small);
   cursor: pointer;
   white-space: nowrap;
 }
@@ -2098,7 +2113,7 @@ h2 {
   border-radius: 50%;
   background: var(--surface);
   border: 2px solid var(--accent);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 22%);
+  box-shadow: var(--shadow-small);
   cursor: grab;
 }
 
@@ -2114,13 +2129,13 @@ h2 {
   color: var(--accent);
   border: 1px solid var(--border);
   opacity: 0.78;
-  box-shadow: 0 1px 3px rgb(0 0 0 / 14%);
+  box-shadow: var(--shadow-small);
 }
 
 .diagram-waypoint-add:hover {
   opacity: 1;
   background: var(--soft);
-  border-color: var(--accent);
+  border-color: var(--border-strong);
 }
 
 /* Floating bottom toolbar */
@@ -2423,7 +2438,7 @@ h2 {
 .diagram-segmented button[aria-pressed="true"] {
   background: var(--surface);
   color: var(--accent);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 8%);
+  box-shadow: var(--shadow-small);
 }
 
 .diagram-range-field {
@@ -2586,7 +2601,7 @@ h2 {
 
 .diagram-remote-cursor span {
   margin-top: 12px;
-  color: #fff;
+  color: var(--on-color);
   font: 600 11px system-ui, sans-serif;
   padding: 1px 6px;
   border-radius: 999px;
@@ -2795,7 +2810,7 @@ h2 {
   display: inline-grid;
   place-items: center;
   border-radius: 5px;
-  color: #ffffff;
+  color: var(--on-color);
   font-weight: 700;
   letter-spacing: -0.03em;
   line-height: 1;
@@ -2888,7 +2903,7 @@ h2 {
 
 .diagram-brand-grid button:hover {
   background: var(--soft);
-  border-color: var(--accent);
+  border-color: var(--border-strong);
 }
 
 /* Template gallery modal */
@@ -2976,7 +2991,7 @@ h2 {
 }
 
 .template-card:hover {
-  border-color: var(--accent);
+  border-color: var(--border-strong);
   background: var(--soft);
 }
 
@@ -2986,7 +3001,7 @@ h2 {
   border-radius: 7px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  background: light-dark(#f7f9f8, var(--diagram-canvas));
+  background: light-dark(var(--diagram-paper), var(--diagram-canvas));
   padding: 3px;
 }
 

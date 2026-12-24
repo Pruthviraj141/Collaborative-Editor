@@ -55,7 +55,7 @@ export default function Preview({
         y={top}
         width={width}
         height={height}
-        fill={paper ? "#f7f9f8" : "light-dark(#f7f9f8, var(--diagram-canvas))"}
+        fill={paper ? "#f7f9f8" : "light-dark(var(--diagram-paper), var(--diagram-canvas))"}
       />
       {sortedNodes.map((node) => {
         const box = nodeBounds(node);
@@ -67,8 +67,8 @@ export default function Preview({
           node.shape === "text" || node.shape === "freehand" || node.shape === "line"
             ? "none"
             : paint(node.shape === "frame" ? "frame" : "fill", node.fill ?? DEFAULT_DIAGRAM_SWATCH.fill);
-        const textColor = paint("text", node.textColor ?? DEFAULT_DIAGRAM_SWATCH.textColor);
-        const fontSize = node.fontSize ?? 13;
+        const textColor = node.textColor ?? (node.shape === "text" || (node.shape === "frame" && node.fill === "transparent") ? (paper ? "#28313d" : "var(--ink)") : DEFAULT_DIAGRAM_SWATCH.textColor);
+        const fontSize = node.fontSize ?? 25;
         const dashArray = node.borderStyle === "dashed" || node.shape === "frame" ? "6 4" : undefined;
 
         if (node.shape === "line") {
@@ -107,7 +107,17 @@ export default function Preview({
         }
 
         const radius = node.radius ?? (node.shape === "rounded" ? 14 : node.shape === "frame" ? 10 : 6);
-        const lines = node.label.split("\n");
+        const maxCharacters = Math.max(8, Math.floor((w - (node.brandIcon ? 56 : 28)) / (fontSize * 0.58)));
+        const lines = node.label.split("\n").flatMap((line) => {
+          if (node.shape === "frame") return [line];
+          const rows = [""];
+          for (const word of line.split(" ")) {
+            const last = rows.length - 1;
+            if (rows[last] && rows[last]!.length + word.length + 1 > maxCharacters) rows.push(word);
+            else rows[last] = rows[last] ? `${rows[last]} ${word}` : word;
+          }
+          return rows;
+        });
         const brandIcon = node.brandIcon
           ? iconMap?.get(node.brandIcon) ?? getCachedBrandIcon(node.brandIcon)
           : undefined;
@@ -119,7 +129,7 @@ export default function Preview({
               ? w - 12
               : w / 2 + iconOffset;
         const anchor = node.align === "left" ? "start" : node.align === "right" ? "end" : "middle";
-        const baseTextY = node.shape === "frame" ? 18 : h / 2 - ((lines.length - 1) * fontSize * 1.25) / 2;
+        const baseTextY = node.shape === "frame" ? 24 : h / 2 - ((lines.length - 1) * fontSize * 1.25) / 2;
 
         return (
           <g
@@ -225,7 +235,7 @@ export default function Preview({
                 fill={textColor}
                 textAnchor={node.shape === "frame" ? "start" : anchor}
                 dominantBaseline="middle"
-                fontSize={Math.max(10, Math.min(20, fontSize))}
+                fontSize={fontSize}
                 fontWeight={node.fontWeight ?? 600}
                 fontFamily="system-ui, sans-serif"
               >
@@ -296,21 +306,21 @@ export default function Preview({
             {edge.label && (
               <g transform={`translate(${geom.labelX} ${geom.labelY})`}>
                 <rect
-                  x={-Math.max(24, edge.label.length * 4.2 + 10)}
-                  y={-11}
-                  width={Math.max(48, edge.label.length * 8.4 + 20)}
-                  height={22}
+                  x={-Math.max(24, edge.label.length * 5.5 + 12)}
+                  y={-15}
+                  width={Math.max(48, edge.label.length * 11 + 24)}
+                  height={30}
                   rx={5}
-                  fill={paper ? "#ffffff" : "light-dark(#ffffff, var(--surface))"}
-                  stroke={paper ? "#cfd9d6" : "light-dark(#cfd9d6, var(--diagram-stroke))"}
+                  fill={paper ? "#ffffff" : "var(--surface)"}
+                  stroke={paper ? "#cfd9d6" : "var(--border)"}
                 />
                 <text
                   x={0}
                   y={1}
                   textAnchor="middle"
                   dominantBaseline="middle"
-                  fill={paint("text", "#285256")}
-                  fontSize="11"
+                  fill={paper ? "#28313d" : "var(--ink)"}
+                  fontSize="18"
                   fontWeight="600"
                   fontFamily="system-ui, sans-serif"
                 >

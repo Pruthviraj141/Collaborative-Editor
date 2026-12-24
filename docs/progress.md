@@ -1,5 +1,11 @@
 # Progress
 
+## Blue-gray theme and expressive diagrams
+
+Centralized application colors now use layered charcoal/blue-gray surfaces, warm white text and muted blue actions, with a consistent light theme. Diagram paint is no longer desaturated by dark mode. Added text and connector color pickers, retained the quick palettes and original logo colors, and raised default shape labels to 25px (connector labels 18px). New templates and AI output receive frontend semantic colors and roomier geometry; saved user colors and positions are preserved.
+
+Focused browser review covered dark/light diagram rendering, the inspector, template gallery, landing page and mobile. Confirmed palette clicks update the Yjs record, theme changes leave graph data unchanged, and an encoded Yjs document restores the same colors. Typecheck, lint and production build passed. Existing end-to-end verification passed earlier in this refinement; the final diagram styling received the focused checks above. No backend or dependency changes.
+
 ## Final frontend refinement
 
 The signed-out experience has a responsive, CSS-animated writing and diagram preview. Recent is the only dashboard view and includes active documents shared with the account. The editor uses its existing metadata endpoint for header renames. New public links default to Can edit, while existing links retain their stored permission. Guests can reuse a browser-local name for collaboration presence. Opening and reconnecting use the current application and provider states. The template gallery loads its original previews as they approach the visible grid.
