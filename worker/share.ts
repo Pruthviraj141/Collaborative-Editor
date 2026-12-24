@@ -77,6 +77,10 @@ function isLoopbackHost(hostname: string) {
 
 export function resolveShareOrigin(request: Request, env: Bindings) {
   const reqUrl = new URL(request.url);
+  // Production uses the Worker request URL. Forwarded headers support local tunnels.
+  if (!import.meta.env.DEV) {
+    return { origin: reqUrl.origin, isLoopback: isLoopbackHost(reqUrl.hostname) };
+  }
   const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
   const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
   const requestHost = forwardedHost || request.headers.get("host") || reqUrl.host;

@@ -4,6 +4,8 @@ import { AudioLines, ChevronDown, Mic, MicOff, PhoneOff, X } from "lucide-react"
 import { loadVoiceClient } from "./client";
 import { errorMessage, type Api } from "../../lib/api";
 
+type VoicePerson = { id: string; name: string; speaking: boolean };
+
 function isMicContextAvailable() {
   return (
     typeof window !== "undefined" &&
@@ -51,38 +53,55 @@ export default function Voice({
 }) {
   const room = useRef<VoiceRoom | null>(null);
   const audio = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState("Disconnected");
+  const [state, setState] = useState("disconnected");
   const [muted, setMuted] = useState(true);
-  const [people, setPeople] = useState<{ id: string; name: string; speaking: boolean }[]>([]);
+  const [people, setPeople] = useState<VoicePerson[]>([]);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [deviceId, setDeviceId] = useState("default");
   const [devicesOpen, setDevicesOpen] = useState(false);
+  const [playbackBlocked, setPlaybackBlocked] = useState(false);
   const [error, setError] = useState("");
   const [micBusy, setMicBusy] = useState(false);
   const generation = useRef(0);
+  const joining = useRef(false);
 
   useEffect(() => {
+    let active = true;
     if (autoJoin) {
-      void join();
+      queueMicrotask(() => {
+        if (active) void join();
+      });
     }
-    const onDeviceChange = () => {
-      if (!room.current || !navigator.mediaDevices?.enumerateDevices) return;
-      void navigator.mediaDevices
-        .enumerateDevices()
-        .then((list) => setDevices(list.filter((d) => d.kind === "audioinput")))
-        .catch(() => undefined);
-    };
-    navigator.mediaDevices?.addEventListener?.("devicechange", onDeviceChange);
     return () => {
-      navigator.mediaDevices?.removeEventListener?.("devicechange", onDeviceChange);
+      active = false;
       generation.current++;
-      void room.current?.disconnect();
+      joining.current = false;
+      void room.current?.dispose().catch(() => undefined);
       room.current = null;
     };
   }, [autoJoin]);
 
+  async function refreshDevices(active: VoiceRoom) {
+    const list = await navigator.mediaDevices?.enumerateDevices().catch(() => undefined);
+    if (room.current !== active || !list) return;
+    setDevices(list.filter((device) => device.kind === "audioinput" && device.deviceId));
+    setDeviceId(active.getActiveDevice("audioinput") ?? "default");
+  }
+
+  async function resumeAudio(active: VoiceRoom) {
+    try {
+      await active.startAudio();
+    } catch {
+      // Keep the user gesture button available if autoplay is still blocked.
+    }
+    if (room.current === active) setPlaybackBlocked(!active.canPlaybackAudio);
+  }
+
   async function join() {
+    if (joining.current || room.current) return;
+    joining.current = true;
     const attempt = ++generation.current;
-    setState("Connecting");
+    setState("connecting");
     setError("");
     let next: VoiceRoom | undefined;
     try {
@@ -92,21 +111,21 @@ export default function Voice({
       ]);
       if (attempt !== generation.current) return;
       next = new sdk.Room({
-        audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true }
+        audioCaptureDefaults: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
       });
       const connected = next;
       room.current = connected;
       const refresh = () => {
-        if (attempt !== generation.current) return;
-        setState(connected.state);
+        if (room.current !== connected) return;
+        if (connected.state !== "disconnected") setState(connected.state);
         setMuted(!connected.localParticipant.isMicrophoneEnabled);
-        setPeople(
-          [connected.localParticipant, ...connected.remoteParticipants.values()].map((p) => ({
-            id: p.identity,
-            name: p.name ?? p.identity,
-            speaking: p.isSpeaking
-          }))
-        );
+        const nextPeople = [connected.localParticipant, ...connected.remoteParticipants.values()]
+          .slice(0, 5)
+          .map((p) => ({ id: p.identity, name: p.name ?? p.identity, speaking: p.isSpeaking }));
+        setPeople((previous) => previous.length === nextPeople.length && previous.every(
+          (person, i) => person.id === nextPeople[i]?.id && person.name === nextPeople[i].name &&
+            person.speaking === nextPeople[i].speaking
+        ) ? previous : nextPeople);
       };
       connected.on(sdk.RoomEvent.ConnectionStateChanged, refresh);
       connected.on(sdk.RoomEvent.ParticipantConnected, refresh);
@@ -116,27 +135,37 @@ export default function Voice({
       connected.on(sdk.RoomEvent.LocalTrackUnpublished, refresh);
       connected.on(sdk.RoomEvent.TrackMuted, refresh);
       connected.on(sdk.RoomEvent.TrackUnmuted, refresh);
+      connected.on(sdk.RoomEvent.ParticipantNameChanged, refresh);
+      connected.on(sdk.RoomEvent.AudioPlaybackStatusChanged, () => {
+        if (room.current === connected) setPlaybackBlocked(!connected.canPlaybackAudio);
+      });
+      connected.on(sdk.RoomEvent.MediaDevicesChanged, () => void refreshDevices(connected));
+      connected.on(sdk.RoomEvent.ActiveDeviceChanged, (kind, device) => {
+        if (room.current === connected && kind === "audioinput") setDeviceId(device);
+      });
+      connected.on(sdk.RoomEvent.Reconnected, () => {
+        refresh();
+        void refreshDevices(connected);
+        if (room.current === connected && !connected.canPlaybackAudio) void resumeAudio(connected);
+      });
       connected.on(sdk.RoomEvent.TrackSubscribed, (track) => {
-        if (track.kind === "audio") audio.current?.appendChild(track.attach());
+        if (room.current === connected && track.kind === "audio") {
+          audio.current?.appendChild(track.attach());
+        }
       });
       connected.on(sdk.RoomEvent.TrackUnsubscribed, (track) =>
         track.detach().forEach((element) => element.remove())
       );
       connected.on(sdk.RoomEvent.Disconnected, () => {
-        if (attempt !== generation.current) return;
-        room.current = null;
-        audio.current?.replaceChildren();
-        setState("Disconnected");
-        setPeople([]);
-        setMuted(true);
-        setDevicesOpen(false);
+        if (room.current === connected && !joining.current) leave();
       });
       await connected.connect(grant.url, grant.token);
       if (attempt !== generation.current) {
-        await connected.disconnect();
+        await connected.dispose();
         return;
       }
-      await connected.startAudio().catch(() => undefined);
+      void resumeAudio(connected);
+      void refreshDevices(connected);
       refresh();
       if (!isMicContextAvailable()) {
         setError(
@@ -144,16 +173,20 @@ export default function Voice({
         );
       }
     } catch (err) {
-      await next?.disconnect().catch(() => undefined);
-      if (attempt !== generation.current) return;
-      room.current = null;
+      if (attempt !== generation.current) {
+        await next?.dispose().catch(() => undefined);
+        return;
+      }
+      leave();
       setError(errorMessage(err));
-      setState("Disconnected");
+    } finally {
+      if (attempt === generation.current) joining.current = false;
     }
   }
 
   async function microphone() {
-    if (!room.current || micBusy) return;
+    const active = room.current;
+    if (!active || micBusy) return;
     setError("");
     const targetEnabled = muted;
     if (targetEnabled && !isMicContextAvailable()) {
@@ -161,19 +194,20 @@ export default function Voice({
       return;
     }
     setMicBusy(true);
+    if (playbackBlocked) void resumeAudio(active);
     try {
       try {
-        await room.current.localParticipant.setMicrophoneEnabled(targetEnabled);
+        await active.localParticipant.setMicrophoneEnabled(targetEnabled);
       } catch (firstErr) {
         const name =
           firstErr && typeof firstErr === "object" && "name" in firstErr
             ? String(firstErr.name)
             : "";
         if (
-          targetEnabled &&
+          room.current === active && targetEnabled &&
           (name === "OverconstrainedError" || name === "ConstraintNotSatisfiedError")
         ) {
-          await room.current.localParticipant.setMicrophoneEnabled(true, {
+          await active.localParticipant.setMicrophoneEnabled(true, {
             echoCancellation: false,
             noiseSuppression: false,
             autoGainControl: false
@@ -182,24 +216,44 @@ export default function Voice({
           throw firstErr;
         }
       }
-      setMuted(!room.current.localParticipant.isMicrophoneEnabled);
-      if (navigator.mediaDevices?.enumerateDevices) {
-        setDevices(
-          (await navigator.mediaDevices.enumerateDevices()).filter(
-            (device) => device.kind === "audioinput"
-          )
-        );
-      }
+      if (room.current !== active) return;
+      setMuted(!active.localParticipant.isMicrophoneEnabled);
+      void refreshDevices(active);
     } catch (err) {
-      setMuted(!room.current.localParticipant.isMicrophoneEnabled);
+      if (room.current !== active) return;
+      setMuted(!active.localParticipant.isMicrophoneEnabled);
       setError(describeMicError(err));
     } finally {
-      setMicBusy(false);
+      if (room.current === active) setMicBusy(false);
     }
   }
 
   function leave() {
-    void room.current?.disconnect();
+    generation.current++;
+    joining.current = false;
+    const active = room.current;
+    room.current = null;
+    void active?.dispose().catch(() => undefined);
+    audio.current?.replaceChildren();
+    setState("disconnected");
+    setPeople([]);
+    setMuted(true);
+    setMicBusy(false);
+    setDevices([]);
+    setDevicesOpen(false);
+    setPlaybackBlocked(false);
+  }
+
+  async function selectDevice(device: string) {
+    const active = room.current;
+    if (!active) return;
+    setDevicesOpen(false);
+    try {
+      if (!(await active.switchActiveDevice("audioinput", device))) throw Error();
+      if (room.current === active) setDeviceId(device);
+    } catch {
+      if (room.current === active) setError("Could not switch microphone.");
+    }
   }
 
   const errorPopover = error ? (
@@ -211,7 +265,7 @@ export default function Voice({
     </div>
   ) : null;
 
-  if (state === "Disconnected") {
+  if (state === "disconnected") {
     return (
       <div className="voice-bar">
         <div ref={audio} hidden />
@@ -230,20 +284,20 @@ export default function Voice({
       <span className="voice-status" role="status">
         <i
           className={`voice-dot ${
-            state === "connected" ? "is-live" : state === "reconnecting" ? "is-reconnecting" : ""
+            state === "connected" ? "is-live" : state.includes("reconnecting") ? "is-reconnecting" : ""
           }`}
         />
-        {state === "Connecting"
+        {state === "connecting"
           ? "Joining…"
-          : state === "reconnecting"
+          : state.includes("reconnecting")
             ? "Reconnecting…"
             : "Voice"}
       </span>
 
-      {state !== "Connecting" && (
+      {state !== "connecting" && (
         <>
           <div className="voice-avatars" aria-label="Voice participants">
-            {people.slice(0, 5).map((person) => (
+            {people.map((person) => (
               <span
                 key={person.id}
                 className={`voice-avatar ${person.speaking ? "is-speaking" : ""}`}
@@ -253,6 +307,14 @@ export default function Voice({
               </span>
             ))}
           </div>
+
+          {playbackBlocked && (
+            <button type="button" className="voice-mic-btn" onClick={() => {
+              if (room.current) void resumeAudio(room.current);
+            }}>
+              Enable audio
+            </button>
+          )}
 
           <button
             type="button"
@@ -281,12 +343,8 @@ export default function Voice({
                   <label>
                     Microphone
                     <select
-                      onChange={(e) => {
-                        setDevicesOpen(false);
-                        void room.current
-                          ?.switchActiveDevice("audioinput", e.target.value)
-                          .catch(() => setError("Could not switch microphone."));
-                      }}
+                      value={devices.some((device) => device.deviceId === deviceId) ? deviceId : devices[0]?.deviceId}
+                      onChange={(e) => void selectDevice(e.target.value)}
                     >
                       {devices.map((device, index) => (
                         <option value={device.deviceId} key={device.deviceId}>
@@ -299,18 +357,17 @@ export default function Voice({
               )}
             </div>
           )}
-
-          <button
-            type="button"
-            className="voice-leave-btn"
-            aria-label="Leave voice"
-            title="Leave voice"
-            onClick={leave}
-          >
-            <PhoneOff size={15} />
-          </button>
         </>
       )}
+      <button
+        type="button"
+        className="voice-leave-btn"
+        aria-label="Leave voice"
+        title="Leave voice"
+        onClick={leave}
+      >
+        <PhoneOff size={15} />
+      </button>
 
       {errorPopover}
     </div>

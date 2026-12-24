@@ -47,7 +47,7 @@ export async function persistVersion(
   const storage = db.storage.from(bucket);
   const uploaded = await storage.upload(path, bytes, { contentType: "application/octet-stream" });
   if (uploaded.error) throw new HTTPException(503, { message: "Checkpoint upload failed." });
-  let inserted = await table.insert({
+  const record = {
     id: version,
     document_id: id,
     content_epoch: epoch,
@@ -55,20 +55,12 @@ export async function persistVersion(
     storage_path: path,
     checksum: await checksum(bytes),
     byte_length: bytes.byteLength,
-    label,
     created_by: user
-  });
-  if (inserted.error?.code === "42703") {
-    inserted = await table.insert({
-      id: version,
-      document_id: id,
-      content_epoch: epoch,
-      durable_sequence: sequence,
-      storage_path: path,
-      checksum: await checksum(bytes),
-      byte_length: bytes.byteLength,
-      created_by: user
-    });
+  };
+  let inserted = await table.insert({ ...record, label });
+  if (["42703", "PGRST204"].includes(inserted.error?.code ?? "") &&
+      inserted.error?.message.includes("label")) {
+    inserted = await table.insert(record);
   }
   if (inserted.error) {
     await storage.remove([path]);

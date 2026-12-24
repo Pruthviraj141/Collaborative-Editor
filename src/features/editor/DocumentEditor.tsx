@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { Session } from "@supabase/supabase-js";
 import {
   ArrowLeft,
@@ -293,36 +294,51 @@ export default function DocumentEditor({
   const token = useRef(session.access_token);
   const apiRef = useRef(api);
   const titleRevision = useRef(0);
+  const accessRequest = useRef(0);
   useEffect(() => {
     token.current = session.access_token;
     apiRef.current = api;
   }, [api, session.access_token]);
 
   const userId = session.user.id;
+  const mountedAccess = useRef<DocumentAccess>(null);
+  const openingAccess = useRef<{ id: string; userId: string; result: Promise<DocumentAccess> }>(null);
   const recheckAccess = useCallback(() => {
     const revision = titleRevision.current;
+    const request = ++accessRequest.current;
     void apiRef
       .current<DocumentAccess>(`/${id}`)
       .then((next) => {
+        if (request !== accessRequest.current) return;
+        const initial = mountedAccess.current;
+        const needsReopen = initial && (
+          initial.document.content_epoch !== next.document.content_epoch ||
+          ((initial.role === "viewer" || initial.document.archived_at) &&
+            next.role !== "viewer" && !next.document.archived_at)
+        );
         setGrant((current) =>
           current && revision !== titleRevision.current
             ? { ...next, document: { ...next.document, title: current.document.title } }
             : next
         );
-        setDenied(false);
+        setDenied(Boolean(needsReopen));
       })
       .catch(() => {
-        setDenied(true);
+        if (request === accessRequest.current) setDenied(true);
       });
   }, [id]);
 
   useEffect(() => {
     let active = true;
     let connection: Room | undefined;
-    void apiRef
-      .current<DocumentAccess>(`/${id}`)
+    if (openingAccess.current?.id !== id || openingAccess.current.userId !== userId) {
+      openingAccess.current = { id, userId, result: apiRef.current<DocumentAccess>(`/${id}`) };
+    }
+    const opening = openingAccess.current;
+    void opening.result
       .then((access) => {
         if (!active) return;
+        mountedAccess.current = access;
         setGrant(access);
         connection = connectRoom({
           id,
@@ -332,7 +348,10 @@ export default function DocumentEditor({
           token: () => token.current,
           status: setStatus,
           ready: () => setReady(true),
-          denied: () => setDenied(true),
+          denied: () => {
+            accessRequest.current++;
+            setDenied(true);
+          },
           onSyncCheck: () => {
             if (active) recheckAccess();
           }
@@ -341,9 +360,13 @@ export default function DocumentEditor({
       })
       .catch((err) => {
         if (active) setError(errorMessage(err));
+      })
+      .finally(() => {
+        if (openingAccess.current === opening) openingAccess.current = null;
       });
     return () => {
       active = false;
+      accessRequest.current++;
       connection?.destroy();
     };
   }, [id, userId, recheckAccess]);
@@ -428,6 +451,14 @@ function WritingRoom({
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
   const [voiceActive, setVoiceActive] = useState(false);
+  const [voiceHost] = useState(() => {
+    const host = document.createElement("div");
+    host.className = "voice-dock";
+    return host;
+  });
+  const mountVoice = useCallback((slot: HTMLDivElement | null) => {
+    if (slot) slot.appendChild(voiceHost);
+  }, [voiceHost]);
   const [focus, setFocus] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -837,8 +868,9 @@ function WritingRoom({
     }
   };
 
-  const persistentVoice = editable && (
-    <div className={`voice-dock ${canvas ? "in-diagram" : ""}`}>
+  const voiceSlot = editable && <div className="voice-dock" ref={mountVoice} />;
+  const persistentVoice = editable && createPortal(
+    <>
       {voiceActive ? (
         <Suspense fallback={<span className="voice-loading">Loading voice…</span>}>
           <Voice api={api} id={id} compact={Boolean(canvas)} autoJoin />
@@ -852,7 +884,8 @@ function WritingRoom({
           Join voice
         </button>
       )}
-    </div>
+    </>,
+    voiceHost
   );
 
   return (
@@ -900,7 +933,7 @@ function WritingRoom({
             ))}
           </div>
 
-          {!canvas && persistentVoice}
+          {!canvas && voiceSlot}
 
           {!isGuest && (
             <button type="button" onClick={() => setModal("history")}>
@@ -1476,6 +1509,7 @@ function WritingRoom({
         </div>
       )}
 
+      {persistentVoice}
       {canvas && (
         <Suspense fallback={<p className="loading">Opening diagram…</p>}>
           <DiagramEditor
@@ -1485,7 +1519,7 @@ function WritingRoom({
             documentId={id}
             getToken={() => token.current}
             awareness={room.provider.awareness}
-            voiceSlot={persistentVoice}
+            voiceSlot={voiceSlot}
             close={closeDiagram}
           />
         </Suspense>

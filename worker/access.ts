@@ -40,9 +40,12 @@ export function isGuestUser(user: { user_metadata?: Record<string, unknown> }) {
 }
 
 export async function access(env: Bindings, token: string, id: string) {
-  const user = await identity(env, token);
+  if (!token) throw new HTTPException(401, { message: "Sign in to continue." });
   const db = database(env, token).schema("writerflow");
-  const document = await db.from("documents").select(metadata).eq("id", id).maybeSingle();
+  const [user, document] = await Promise.all([
+    identity(env, token),
+    db.from("documents").select(metadata).eq("id", id).maybeSingle()
+  ]);
   if (document.error)
     throw new HTTPException(503, { message: "Document database is unavailable." });
   if (!document.data) throw new HTTPException(404, { message: "Document unavailable." });

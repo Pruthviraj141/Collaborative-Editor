@@ -33,6 +33,8 @@ export function connectRoom({
     : new IndexeddbPersistence(`writerflow:${userId}:${id}:${epoch}`, doc);
   let connected = false;
   let retrying = false;
+  let authenticated = false;
+  let serverReadOnly = readOnly;
   let synchronized = false;
   let disposed = false;
   let probe: string | undefined;
@@ -41,7 +43,7 @@ export function connectRoom({
   let deniedCurrent = false;
 
   function schedule() {
-    if (readOnly || !connected || !synchronized || deniedCurrent) return;
+    if (serverReadOnly || readOnly || !connected || !synchronized || deniedCurrent) return;
     clearTimeout(timer);
     clearTimeout(timeout);
     probe = undefined;
@@ -62,11 +64,10 @@ export function connectRoom({
     name: id,
     document: doc,
     token,
+    flushDelay: 40,
     onStatus: ({ status: network }) => {
       connected = network === "connected";
-      if (connected) {
-        onSyncCheck?.();
-      } else {
+      if (!connected) {
         if (network === "disconnected") retrying = true;
         synchronized = false;
         probe = undefined;
@@ -79,16 +80,25 @@ export function connectRoom({
         }
       }
     },
+    onAuthenticated: ({ scope }) => {
+      serverReadOnly = scope === "readonly";
+      if (authenticated || deniedCurrent) onSyncCheck?.();
+      authenticated = true;
+      deniedCurrent = false;
+    },
     onSynced: ({ state }) => {
       synchronized = state;
       if (state) {
         ready();
-        if (readOnly) status("Read only");
+        if (serverReadOnly || readOnly) status("Read only");
         else schedule();
       }
     },
     onAuthenticationFailed: () => {
       deniedCurrent = true;
+      clearTimeout(timer);
+      clearTimeout(timeout);
+      probe = undefined;
       denied();
       status("Access changed · reopen the document");
     },
@@ -106,9 +116,6 @@ export function connectRoom({
         status("Saved");
       }
     }
-  });
-  doc.on("update", (update, origin) => {
-    if (origin !== provider && update.byteLength) schedule();
   });
   const offline = () => status("Offline");
   const online = () => (connected ? schedule() : status("Reconnecting…"));

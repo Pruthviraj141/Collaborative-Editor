@@ -1,5 +1,15 @@
 # Progress
 
+## Phase 1.6 — Collaboration and voice reliability
+
+Hocuspocus merges browser updates over a fixed 40 ms window. The room persists each received batch immediately, while the editor waits for a storage sync reply before showing Saved. Compaction runs after editing pauses or the room empties, replacing the log atomically once it reaches 256 rows or 1 MiB of incremental data with at least 32 rows. Permissions retain the 15-second check and immediate invalidation. Concurrent checks for one token share in-flight work, and opening a document no longer repeats the metadata request.
+
+The voice room stays mounted across writing and canvas navigation. LiveKit handles microphone processing, reconnects and device switching. Voice includes a user gesture to recover blocked playback and disposes room resources on leave.
+
+The configured development database is missing the checkpoint `label` column and invitation RPC from [the reviewed application migration](../supabase/drafts/202612230003_application.sql). Both buckets are private. The app's compatibility path supports checkpoint creation and restore on the current schema. Apply that additive migration only in the confirmed target project after reviewing its schema and migration state.
+
+Local workerd and two independent Chromium sessions verified a 12-edit burst sent as one update, offline reconnect and save, refresh, checkpoint restore with a pre-restore backup, private asset access, and live link revocation. Shape dragging sent no updates in motion and one on release. Synthetic audio flowed both ways, and the same call survived switching views. Typecheck, production build, browser secret scan and Wrangler dry run passed. Hosted latency, billed room duration and human microphone quality remain unmeasured.
+
 ## Focused canvas performance fix
 
 A 50-node/100-edge browser comparison identified whole-graph serialization on single-record edits: 150 Y.Map serializations before, 1 after. Graph observers now publish changed records once per Yjs transaction and preserve unchanged render identities. Memoized the hidden export SVG and inspector, stabilized toolbar callbacks, coalesced drag positions with requestAnimationFrame, removed duplicate release writes, and removed canvas blur/shadow/transition costs. Local awareness no longer rebuilds remote cursor UI; idle/panning pointer events avoid layout reads.
