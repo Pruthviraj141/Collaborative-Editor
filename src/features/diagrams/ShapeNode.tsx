@@ -28,6 +28,7 @@ import {
 } from "react";
 import type { GraphNode, ShapeKind } from "../../../shared/graph";
 import { BrandIcon } from "./BrandIcon";
+import { diagramPaint } from "./diagramPaint";
 import {
   connectionPointCount,
   connectionPointsFor,
@@ -221,9 +222,9 @@ export const ShapeNode = memo(function ShapeNode({
     shape === "text" || shape === "freehand" || shape === "line"
       ? "transparent"
       : shape === "frame"
-        ? (data.fill ?? "rgba(227, 240, 235, 0.3)")
-        : (data.fill ?? "#e3f0eb");
-  const border = data.border ?? "#527578";
+        ? diagramPaint("frame", data.fill ?? "rgba(227, 240, 235, 0.3)")
+        : diagramPaint("fill", data.fill ?? "#e3f0eb");
+  const border = diagramPaint("stroke", data.border ?? "#527578");
   const borderWidth = data.borderWidth ?? 1.5;
   const borderStyle = data.borderStyle === "dashed" || shape === "frame" ? "dashed" : "solid";
   const radius =
@@ -235,7 +236,9 @@ export const ShapeNode = memo(function ShapeNode({
           ? `${data.radius ?? 10}px`
           : `${data.radius ?? 6}px`;
   const textColor =
-    data.textColor ?? (shape === "text" || shape === "frame" ? "var(--ink)" : "#18332d");
+    data.textColor || (shape !== "text" && shape !== "frame")
+      ? diagramPaint("text", data.textColor ?? "#18332d")
+      : "var(--ink)";
   const fontSize = data.fontSize ?? 13;
   const fontWeight = data.fontWeight ?? (shape === "frame" ? 600 : 500);
   const align = data.align ?? (shape === "frame" ? "left" : "center");
@@ -526,7 +529,7 @@ export const ShapeNode = memo(function ShapeNode({
           ) : (
             <div className="diagram-shape-content">
               {data.brandIcon ? (
-                <span className="diagram-shape-icon" aria-hidden="true">
+                <span className="diagram-shape-icon is-brand" aria-hidden="true">
                   <BrandIcon slug={data.brandIcon} size={18} />
                 </span>
               ) : (

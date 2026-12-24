@@ -65,6 +65,7 @@ import {
   type DiagramTool,
   type PencilSettings
 } from "./DiagramToolbar";
+import { diagramPaint } from "./diagramPaint";
 import Preview, { bounds } from "./Preview";
 import { ShapeNode, type ShapeFlowNode, type ShapeNodeData } from "./ShapeNode";
 import SmartEdge, { type ConnectedEdge } from "./SmartEdge";
@@ -1190,7 +1191,7 @@ function DiagramWorkspace({
       }}
     >
       <div ref={exportPreviewRef} hidden>
-        <Preview value={value} sequence="export" />
+        <Preview value={value} sequence="export" paper />
       </div>
 
       <header className="diagram-topbar">
@@ -1696,7 +1697,7 @@ function DiagramWorkspace({
                 <polyline
                   points={previewGesture.screenPoints.map((p) => `${p.x},${p.y}`).join(" ")}
                   fill="none"
-                  stroke={pencilSettings.color}
+                  stroke={diagramPaint("stroke", pencilSettings.color)}
                   strokeWidth={pencilSettings.thickness}
                   strokeLinecap="round"
                   strokeLinejoin="round"

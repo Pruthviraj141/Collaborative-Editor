@@ -3,6 +3,13 @@
 :root {
   color-scheme: light;
   --canvas: #f5f5f0;
+  --diagram-canvas: #101011;
+  --diagram-fill: #252527;
+  --diagram-frame: #19191b;
+  --diagram-stroke: #ebebef;
+  --diagram-text: #fafafa;
+  --diagram-grid: #414145;
+  --diagram-icon-plate: #d8d8dd;
   --surface: #fffefa;
   --ink: #1e2725;
   --muted: #566461;
@@ -19,15 +26,15 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #141917;
-  --surface: #1b221f;
-  --ink: #eef4ef;
-  --muted: #a3b2a9;
-  --accent: #5ec2a1;
-  --accent-ink: #0f241d;
+  --canvas: #121212;
+  --surface: #1c1c1e;
+  --ink: #f2f2f3;
+  --muted: #b2b2b9;
+  --accent: #80d1b2;
+  --accent-ink: #0e211a;
   --error-ink: #ffa49c;
-  --border: #324039;
-  --soft: #233830;
+  --border: #3b3b40;
+  --soft: #29292d;
   --shadow: 0 10px 28px rgb(0 0 0 / 38%);
 }
 
@@ -1799,7 +1806,14 @@ h2 {
 }
 
 .diagram-stage .react-flow__background {
-  background: var(--canvas);
+  background: light-dark(var(--canvas), var(--diagram-canvas));
+}
+
+:root[data-theme="dark"] .diagram-stage .react-flow {
+  --xy-background-pattern-color: var(--diagram-grid);
+  --xy-selection-background-color: rgb(235 235 239 / 7%);
+  --xy-selection-border: 1px solid var(--diagram-stroke);
+  --xy-attribution-background-color: var(--surface);
 }
 
 /* Shape nodes */
@@ -1861,6 +1875,13 @@ h2 {
   display: inline-flex;
   flex: none;
   opacity: 0.85;
+}
+
+:root[data-theme="dark"] .diagram-shape-icon.is-brand {
+  background: var(--diagram-icon-plate);
+  box-shadow: 0 0 0 2px var(--diagram-icon-plate);
+  border-radius: 3px;
+  opacity: 1;
 }
 
 .diagram-shape-text {
@@ -2696,6 +2717,7 @@ h2 {
 @media print {
   :root,
   :root[data-theme="dark"] {
+    color-scheme: light;
     --surface: white;
     --canvas: white;
     --ink: black;
@@ -2964,15 +2986,11 @@ h2 {
   border-radius: 7px;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
-  background: #f7f9f8;
+  background: light-dark(#f7f9f8, var(--diagram-canvas));
   padding: 3px;
 }
 
-:root[data-theme="dark"] .template-thumb {
-  background: #e0e8e3;
-}
-
-.template-thumb svg {
+.template-thumb > svg {
   width: 100%;
   height: 100%;
   display: block;

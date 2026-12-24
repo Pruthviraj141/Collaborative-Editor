@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Graph, GraphNode } from "../../../shared/graph";
 import { getCachedBrandIcon, loadIconCatalog } from "./BrandIcon";
+import { diagramPaint } from "./diagramPaint";
 import type { ArchitectureIcon } from "./iconCatalog";
 import { buildEdgeGeometry, computeHandleAnchor, nodeBounds, pickBestHandlePair } from "./geometry";
 
@@ -14,7 +15,16 @@ export function bounds(nodes: GraphNode[]) {
   return { left, top, width: Math.max(180, right - left), height: Math.max(88, bottom - top) };
 }
 
-export default function Preview({ value, sequence }: { value: Graph; sequence: string }) {
+export default function Preview({
+  value,
+  sequence,
+  paper = false
+}: {
+  value: Graph;
+  sequence: string;
+  paper?: boolean;
+}) {
+  const paint: typeof diagramPaint = paper ? (_channel, color) => color : diagramPaint;
   const { left, top, width, height } = bounds(value.nodes);
   const lookup = new Map(value.nodes.map((node) => [node.id, node]));
   const sortedNodes = [...value.nodes].sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0));
@@ -39,20 +49,26 @@ export default function Preview({ value, sequence }: { value: Graph; sequence: s
       aria-label="Architecture diagram"
       viewBox={`${left} ${top} ${width} ${height}`}
     >
-      <rect x={left} y={top} width={width} height={height} fill="#f7f9f8" />
+      <rect
+        x={left}
+        y={top}
+        width={width}
+        height={height}
+        fill={paper ? "#f7f9f8" : "light-dark(#f7f9f8, var(--diagram-canvas))"}
+      />
       {sortedNodes.map((node) => {
         const box = nodeBounds(node);
         const w = box.width;
         const h = box.height;
-        const strokeColor = node.border ?? "#527578";
+        const strokeColor = paint("stroke", node.border ?? "#527578");
         const strokeW = node.borderWidth ?? 1.5;
         const fill =
           node.shape === "text" || node.shape === "freehand" || node.shape === "line"
             ? "none"
             : node.shape === "frame"
-              ? (node.fill ?? "#f5f8f7")
-              : (node.fill ?? "#e3f0eb");
-        const textColor = node.textColor ?? "#18332d";
+              ? paint("frame", node.fill ?? "#f5f8f7")
+              : paint("fill", node.fill ?? "#e3f0eb");
+        const textColor = paint("text", node.textColor ?? "#18332d");
         const fontSize = node.fontSize ?? 13;
         const dashArray = node.borderStyle === "dashed" || node.shape === "frame" ? "6 4" : undefined;
 
@@ -61,7 +77,6 @@ export default function Preview({ value, sequence }: { value: Graph; sequence: s
           const cy = h / 2;
           const angle = node.lineAngle ?? 0;
           const arrow = node.lineArrow ?? "single";
-          const lineStroke = node.border ?? "#527578";
           const lineStart = arrow === "double" ? 10 : 0;
           const lineEnd = arrow === "none" ? w : w - 10;
           return (
@@ -75,18 +90,18 @@ export default function Preview({ value, sequence }: { value: Graph; sequence: s
                 y1={cy}
                 x2={lineEnd}
                 y2={cy}
-                stroke={lineStroke}
+                stroke={strokeColor}
                 strokeWidth={Math.max(1.5, strokeW)}
                 strokeDasharray={node.borderStyle === "dashed" ? "6 4" : undefined}
               />
               {arrow !== "none" && (
                 <polygon
                   points={`${w},${cy} ${w - 10},${cy - 5} ${w - 10},${cy + 5}`}
-                  fill={lineStroke}
+                  fill={strokeColor}
                 />
               )}
               {arrow === "double" && (
-                <polygon points={`0,${cy} 10,${cy - 5} 10,${cy + 5}`} fill={lineStroke} />
+                <polygon points={`0,${cy} 10,${cy - 5} 10,${cy + 5}`} fill={strokeColor} />
               )}
             </g>
           );
@@ -184,6 +199,14 @@ export default function Preview({ value, sequence }: { value: Graph; sequence: s
                   </>
                 ) : (
                   <svg width="18" height="18" viewBox="0 0 24 24">
+                    {!paper && (
+                      <rect
+                        width="24"
+                        height="24"
+                        rx="4"
+                        fill="light-dark(transparent, var(--diagram-icon-plate))"
+                      />
+                    )}
                     <path
                       d={brandIcon.d}
                       fill={brandIcon.stroke ? "none" : brandIcon.color}
@@ -247,7 +270,7 @@ export default function Preview({ value, sequence }: { value: Graph; sequence: s
           waypoints: edge.waypoints,
           labelPosition: edge.labelPosition ?? 0.5
         });
-        const stroke = edge.stroke ?? "#527578";
+        const stroke = paint("stroke", edge.stroke ?? "#527578");
         return (
           <g key={edge.id ?? `${edge.source}:${edge.target}`}>
             <path
@@ -279,15 +302,15 @@ export default function Preview({ value, sequence }: { value: Graph; sequence: s
                   width={Math.max(48, edge.label.length * 8.4 + 20)}
                   height={22}
                   rx={5}
-                  fill="#ffffff"
-                  stroke="#cfd9d6"
+                  fill={paper ? "#ffffff" : "light-dark(#ffffff, var(--surface))"}
+                  stroke={paper ? "#cfd9d6" : "light-dark(#cfd9d6, var(--diagram-stroke))"}
                 />
                 <text
                   x={0}
                   y={1}
                   textAnchor="middle"
                   dominantBaseline="middle"
-                  fill="#285256"
+                  fill={paint("text", "#285256")}
                   fontSize="11"
                   fontWeight="600"
                   fontFamily="system-ui, sans-serif"
