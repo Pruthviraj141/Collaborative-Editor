@@ -28,10 +28,12 @@ import {
   Plus,
   Redo2,
   Undo2,
-  Upload,
+  Workflow,
   X
 } from "lucide-react";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -43,14 +45,14 @@ import {
 } from "react";
 import { UndoManager, type Doc } from "yjs";
 import type { Awareness } from "y-protocols/awareness";
-import { diagram, randomId, setEdge, setNode } from "../../../shared/diagrams";
+import { diagram, randomId, setDiagramTitle, setEdge, setNode } from "../../../shared/diagrams";
 import {
   graph,
-  layout,
   type GraphEdge,
   type GraphNode,
   type ShapeKind
 } from "../../../shared/graph";
+import { layoutGraph } from "../../../shared/layout";
 import {
   DiagramInspector,
   LayersPanel,
@@ -67,91 +69,25 @@ import Preview, { bounds } from "./Preview";
 import { ShapeNode, type ShapeFlowNode, type ShapeNodeData } from "./ShapeNode";
 import SmartEdge, { type ConnectedEdge } from "./SmartEdge";
 import {
+  buildEdgeGeometry,
   computeSmartSnap,
   connectionPointCount,
   defaultNodeDimensions,
   defaultNodeLabel,
+  findConnectableNodeAtPoint,
   nodeBounds,
   pickBestHandlePair,
   pickNearestHandle,
   remapEdgeHandlesForNode,
+  separateParallelEdge,
   type SnapGuide
 } from "./geometry";
-import { appendGraph, useGraph } from "./model";
+import { appendGraph, useDiagramTitle, useGraph } from "./model";
+
+const TemplateModal = lazy(() => import("./TemplateModal"));
 
 const nodeTypes = { shape: ShapeNode };
 const edgeTypes = { smart: SmartEdge };
-
-const TEMPLATES = [
-  {
-    name: "System architecture",
-    nodes: [
-      { id: "users", label: "Users", shape: "user" as const },
-      { id: "gateway", label: "API Gateway", shape: "api" as const },
-      { id: "app", label: "Application", shape: "service" as const },
-      { id: "db", label: "Database", shape: "database" as const }
-    ],
-    edges: [
-      { source: "users", target: "gateway", label: "HTTPS" },
-      { source: "gateway", target: "app", label: "REST" },
-      { source: "app", target: "db", label: "SQL" }
-    ]
-  },
-  {
-    name: "Client and server",
-    nodes: [
-      { id: "browser", label: "Browser", shape: "user" as const },
-      { id: "api", label: "API", shape: "service" as const },
-      { id: "database", label: "Database", shape: "database" as const }
-    ],
-    edges: [
-      { source: "browser", target: "api", label: "Request" },
-      { source: "api", target: "database", label: "Query" }
-    ]
-  },
-  {
-    name: "Flowchart",
-    nodes: [
-      { id: "start", label: "Start", shape: "ellipse" as const },
-      { id: "process", label: "Process step", shape: "rounded" as const },
-      { id: "decision", label: "Valid?", shape: "diamond" as const },
-      { id: "finish", label: "Done", shape: "ellipse" as const }
-    ],
-    edges: [
-      { source: "start", target: "process" },
-      { source: "process", target: "decision" },
-      { source: "decision", target: "finish", label: "Yes" }
-    ]
-  },
-  {
-    name: "Event queue",
-    nodes: [
-      { id: "producer", label: "Producer", shape: "service" as const },
-      { id: "queue", label: "Job Queue", shape: "queue" as const },
-      { id: "worker", label: "Worker", shape: "service" as const },
-      { id: "cache", label: "Cache", shape: "cache" as const }
-    ],
-    edges: [
-      { source: "producer", target: "queue", label: "Publish" },
-      { source: "queue", target: "worker", label: "Consume" },
-      { source: "worker", target: "cache", label: "Update" }
-    ]
-  },
-  {
-    name: "RAG pipeline",
-    nodes: [
-      { id: "query", label: "User Query", shape: "user" as const },
-      { id: "retriever", label: "Vector Search", shape: "database" as const },
-      { id: "context", label: "Context Builder", shape: "rounded" as const },
-      { id: "llm", label: "LLM Generator", shape: "cloud" as const }
-    ],
-    edges: [
-      { source: "query", target: "retriever" },
-      { source: "retriever", target: "context" },
-      { source: "context", target: "llm" }
-    ]
-  }
-];
 
 function saveFile(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -162,20 +98,45 @@ function saveFile(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-function LiveConnectionLine({ fromX, fromY, toX, toY }: ConnectionLineComponentProps) {
-  const angle = (Math.atan2(toY - fromY, toX - fromX) * 180) / Math.PI;
+function LiveConnectionLine({
+  fromX,
+  fromY,
+  toX,
+  toY,
+  fromPosition,
+  toPosition,
+  connectionStatus
+}: ConnectionLineComponentProps) {
+  const sideFrom =
+    fromPosition === "top" || fromPosition === "bottom" || fromPosition === "left"
+      ? fromPosition
+      : "right";
+  const sideTo =
+    toPosition === "top" || toPosition === "bottom" || toPosition === "right"
+      ? toPosition
+      : "left";
+  const geom = buildEdgeGeometry({
+    sourceX: fromX,
+    sourceY: fromY,
+    targetX: toX,
+    targetY: toY,
+    sourceSide: sideFrom,
+    targetSide: sideTo,
+    route: "free"
+  });
+  const isValid = connectionStatus === "valid";
   return (
     <g>
       <path
-        d={`M ${fromX} ${fromY} L ${toX} ${toY}`}
+        d={geom.path}
         fill="none"
         stroke="var(--accent)"
-        strokeWidth={2}
-        strokeDasharray="6 4"
+        strokeWidth={isValid ? 2.5 : 2}
+        strokeDasharray={isValid ? undefined : "6 4"}
       />
       <polygon
         points="0,0 -10,-5 -10,5"
-        transform={`translate(${toX} ${toY}) rotate(${angle})`}
+        transform={`translate(${toX} ${toY}) rotate(${geom.endAngle})`}
         fill="var(--accent)"
       />
     </g>
@@ -214,20 +175,6 @@ type DrawingGesture = {
   targetNodeId?: string;
 };
 
-function findNodeAtPoint(nodes: GraphNode[], pt: { x: number; y: number }, excludeId?: string) {
-  const sorted = [...nodes].sort((a, b) => (b.layer ?? 0) - (a.layer ?? 0));
-  return sorted.find((node) => {
-    if (node.id === excludeId || node.shape === "line" || node.shape === "freehand") return false;
-    const box = nodeBounds(node);
-    return (
-      pt.x >= box.x - 10 &&
-      pt.x <= box.x + box.width + 10 &&
-      pt.y >= box.y - 10 &&
-      pt.y <= box.y + box.height + 10
-    );
-  });
-}
-
 export default function DiagramEditor(props: {
   doc: Doc;
   id: string;
@@ -265,6 +212,13 @@ function DiagramWorkspace({
   close: () => void;
 }) {
   const value = useGraph(doc, id);
+  const diagramTitle = useDiagramTitle(doc, id);
+  const [editingTitle, setEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(diagramTitle);
+  const titleCancelledRef = useRef(false);
+  useEffect(() => {
+    if (!editingTitle) setTitleDraft(diagramTitle);
+  }, [diagramTitle, editingTitle]);
   const reactFlow = useReactFlow<ShapeFlowNode, ConnectedEdge>();
   const flowInstance = useRef<ReactFlowInstance<ShapeFlowNode, ConnectedEdge> | null>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
@@ -298,6 +252,8 @@ function DiagramWorkspace({
   >([]);
 
   const gestureRef = useRef<DrawingGesture | null>(null);
+  const handleDragRef = useRef<{ nodeId: string; handleId: string | null } | null>(null);
+  const didConnectRef = useRef(false);
   const movingIdsRef = useRef(new Set<string>());
   const originRef = useRef(Symbol("diagram-editor"));
   const undoRef = useRef<UndoManager | null>(null);
@@ -314,7 +270,7 @@ function DiagramWorkspace({
 
   useEffect(() => {
     const maps = diagram(doc, id);
-    const manager = new UndoManager([maps.nodes, maps.edges], {
+    const manager = new UndoManager([maps.nodes, maps.edges, maps.meta], {
       trackedOrigins: new Set([originRef.current])
     });
     undoRef.current = manager;
@@ -535,6 +491,8 @@ function DiagramWorkspace({
         border?: string;
         borderWidth?: number;
         freehandStyle?: "solid" | "dashed" | "dotted";
+        brandIcon?: string;
+        label?: string;
       }
     ) => {
       if (!editable) return null;
@@ -548,7 +506,7 @@ function DiagramWorkspace({
       const newId = randomId();
       const maxLayer = value.nodes.reduce((m, n) => Math.max(m, n.layer ?? 0), 0);
       const fields: Record<string, unknown> = {
-        label: defaultNodeLabel(shape),
+        label: opts?.label ?? defaultNodeLabel(shape),
         shape,
         x: Math.round(pos.x),
         y: Math.round(pos.y),
@@ -556,6 +514,7 @@ function DiagramWorkspace({
         height,
         layer: shape === "frame" ? -10 : maxLayer + 1
       };
+      if (opts?.brandIcon !== undefined) fields.brandIcon = opts.brandIcon;
       if (opts?.lineAngle !== undefined) fields.lineAngle = opts.lineAngle;
       if (opts?.lineArrow !== undefined) fields.lineArrow = opts.lineArrow;
       if (opts?.points !== undefined) fields.points = opts.points;
@@ -643,7 +602,7 @@ function DiagramWorkspace({
         setError("Duplicating would exceed diagram size limits.");
         return;
       }
-      appendGraph(
+      const created = appendGraph(
         doc,
         id,
         {
@@ -656,9 +615,42 @@ function DiagramWorkspace({
         },
         originRef.current
       );
+      if (created.length) {
+        const createdSet = new Set(created);
+        setSelectedNodeIds(created);
+        setSelectedEdgeId(null);
+        setNodes((items) => items.map((n) => ({ ...n, selected: createdSet.has(n.id) })));
+        setEdges((items) => items.map((e) => ({ ...e, selected: false })));
+      }
     },
     [doc, editable, id, value.edges, value.nodes]
   );
+
+  const runAutoLayout = useCallback(() => {
+    if (!editable || !value.nodes.length) return;
+    const next = layoutGraph(value, { force: true, createFrames: true });
+    tx(() => {
+      const maps = diagram(doc, id);
+      const keepIds = new Set(next.nodes.map((n) => n.id));
+      for (const existingId of [...maps.nodes.keys()]) {
+        if (!keepIds.has(existingId)) maps.nodes.delete(existingId);
+      }
+      for (const { id: nodeId, ...fields } of next.nodes) {
+        setNode(doc, id, nodeId, fields as Record<string, unknown>);
+      }
+      for (const edge of next.edges) {
+        if (!edge.id) continue;
+        setEdge(doc, id, edge.id, {
+          sourceHandle: edge.sourceHandle ?? null,
+          targetHandle: edge.targetHandle ?? null,
+          route: edge.route,
+          dashed: edge.dashed,
+          waypoints: edge.waypoints ?? []
+        });
+      }
+    });
+    setTimeout(() => void reactFlow.fitView({ padding: 0.22, duration: 220 }), 50);
+  }, [doc, editable, id, reactFlow, tx, value]);
 
   const deleteSelection = useCallback(() => {
     if (!editable) return;
@@ -796,7 +788,8 @@ function DiagramWorkspace({
     const rawFlow = reactFlow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
     const flowPt = tool === "pencil" ? rawFlow : snapFlow(rawFlow);
     const screenPt = { x: e.clientX - stageBounds.left, y: e.clientY - stageBounds.top };
-    const sourceNode = tool === "arrow" ? findNodeAtPoint(value.nodes, rawFlow) : undefined;
+    const sourceNode =
+      tool === "arrow" ? findConnectableNodeAtPoint(value.nodes, rawFlow) : undefined;
 
     const gesture: DrawingGesture = {
       pointerId: e.pointerId,
@@ -838,7 +831,7 @@ function DiagramWorkspace({
     const screenPt = { x: e.clientX - stageBounds.left, y: e.clientY - stageBounds.top };
 
     if (gesture.tool === "arrow" && gesture.sourceNodeId) {
-      const hovered = findNodeAtPoint(value.nodes, rawFlow, gesture.sourceNodeId);
+      const hovered = findConnectableNodeAtPoint(value.nodes, rawFlow, gesture.sourceNodeId);
       setHoverTargetNodeId(hovered?.id ?? null);
     }
 
@@ -905,10 +898,11 @@ function DiagramWorkspace({
       const sourceNode = gesture.sourceNodeId
         ? value.nodes.find((n) => n.id === gesture.sourceNodeId)
         : undefined;
-      const targetNode = findNodeAtPoint(value.nodes, gesture.flowEnd, gesture.sourceNodeId);
+      const targetNode = findConnectableNodeAtPoint(value.nodes, gesture.flowEnd, gesture.sourceNodeId);
       if (sourceNode && targetNode && value.edges.length < 300) {
         const sourceHandle = pickNearestHandle(sourceNode, gesture.flowStart, false);
         const targetHandle = pickNearestHandle(targetNode, gesture.flowEnd, true);
+        const separated = separateParallelEdge(sourceNode, targetNode, value.edges);
         const newEdgeId = randomId();
         tx(() =>
           setEdge(doc, id, newEdgeId, {
@@ -917,7 +911,8 @@ function DiagramWorkspace({
             sourceHandle,
             targetHandle,
             route: "free",
-            arrow: "single"
+            arrow: "single",
+            ...(separated.waypoints ? { waypoints: separated.waypoints } : {})
           })
         );
         setSelectedNodeIds([]);
@@ -982,7 +977,10 @@ function DiagramWorkspace({
 
   const onDragOverCanvas = (e: ReactDragEvent<HTMLDivElement>) => {
     if (!editable) return;
-    if (e.dataTransfer.types.includes("application/writerflow-shape")) {
+    if (
+      e.dataTransfer.types.includes("application/writerflow-shape") ||
+      e.dataTransfer.types.includes("application/writerflow-brand-icon")
+    ) {
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
     }
@@ -990,6 +988,25 @@ function DiagramWorkspace({
 
   const onDropCanvas = (e: ReactDragEvent<HTMLDivElement>) => {
     if (!editable) return;
+    const brandRaw = e.dataTransfer.getData("application/writerflow-brand-icon");
+    if (brandRaw) {
+      e.preventDefault();
+      try {
+        const icon = JSON.parse(brandRaw) as { slug: string; name: string };
+        const raw = reactFlow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+        const pt = snapFlow(raw);
+        const defaults = defaultNodeDimensions("rounded");
+        createShape(
+          "rounded",
+          { x: pt.x - defaults.width / 2, y: pt.y - defaults.height / 2 },
+          { brandIcon: icon.slug, label: icon.name }
+        );
+        setTool("select");
+      } catch {
+        // Ignore malformed drag data
+      }
+      return;
+    }
     const shape = e.dataTransfer.getData("application/writerflow-shape") as ShapeKind;
     if (!shape) return;
     e.preventDefault();
@@ -1095,6 +1112,11 @@ function DiagramWorkspace({
           setEditingNodeId(selectedNodeIds[0]!);
           return;
         }
+        if (e.key === "Enter" && editable && selectedEdgeId) {
+          e.preventDefault();
+          window.dispatchEvent(new CustomEvent("writerflow-edit-edge-label"));
+          return;
+        }
 
         const mod = e.metaKey || e.ctrlKey;
         const key = e.key.toLowerCase();
@@ -1142,7 +1164,7 @@ function DiagramWorkspace({
             setError("Pasting would exceed diagram limits.");
             return;
           }
-          appendGraph(
+          const created = appendGraph(
             doc,
             id,
             {
@@ -1151,6 +1173,13 @@ function DiagramWorkspace({
             },
             originRef.current
           );
+          if (created.length) {
+            const createdSet = new Set(created);
+            setSelectedNodeIds(created);
+            setSelectedEdgeId(null);
+            setNodes((items) => items.map((n) => ({ ...n, selected: createdSet.has(n.id) })));
+            setEdges((items) => items.map((e) => ({ ...e, selected: false })));
+          }
         } else if (key === "0") {
           e.preventDefault();
           void reactFlow.fitView({ padding: 0.2, duration: 200 });
@@ -1170,8 +1199,51 @@ function DiagramWorkspace({
             <X size={16} /> <span className="diagram-btn-text-full">Back to document</span>
             <span className="diagram-btn-text-short">Back</span>
           </button>
+          {editingTitle && editable ? (
+            <input
+              className="diagram-topbar-title-input"
+              aria-label="Diagram title"
+              value={titleDraft}
+              maxLength={120}
+              autoFocus
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={() => {
+                if (!titleCancelledRef.current) {
+                  setDiagramTitle(doc, id, titleDraft, originRef.current);
+                }
+                titleCancelledRef.current = false;
+                setEditingTitle(false);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  titleCancelledRef.current = true;
+                  setTitleDraft(diagramTitle);
+                  setEditingTitle(false);
+                }
+              }}
+            />
+          ) : (
+            <button
+              type="button"
+              className="diagram-topbar-title-btn"
+              disabled={!editable}
+              title={editable ? "Click to rename diagram" : diagramTitle}
+              onClick={() => {
+                titleCancelledRef.current = false;
+                setTitleDraft(diagramTitle);
+                setEditingTitle(true);
+              }}
+            >
+              {diagramTitle}
+            </button>
+          )}
           <span className="diagram-stats">
             {value.nodes.length} {value.nodes.length === 1 ? "shape" : "shapes"}
+            {value.edges.length > 0 ? ` · ${value.edges.length} links` : ""}
             {!editable && " · Read only"}
           </span>
         </div>
@@ -1200,7 +1272,16 @@ function DiagramWorkspace({
           )}
 
           {editable && (
-            <div className="diagram-popover-wrap">
+            <>
+              <button
+                type="button"
+                title="Auto layout diagram"
+                aria-label="Auto layout"
+                disabled={value.nodes.length < 2}
+                onClick={runAutoLayout}
+              >
+                <Workflow size={15} /> <span className="diagram-btn-label">Auto layout</span>
+              </button>
               <button
                 type="button"
                 aria-label="Templates"
@@ -1209,39 +1290,6 @@ function DiagramWorkspace({
               >
                 <LayoutTemplate size={15} /> <span className="diagram-btn-label">Templates</span>
               </button>
-              {menuOpen === "templates" && (
-                <div className="diagram-dropdown" role="menu">
-                  {TEMPLATES.map((tpl) => (
-                    <button
-                      key={tpl.name}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setMenuOpen(null);
-                        if (value.nodes.length + tpl.nodes.length > 150) {
-                          setError("Template exceeds 150-shape limit.");
-                          return;
-                        }
-                        appendGraph(doc, id, layout({ nodes: tpl.nodes, edges: tpl.edges }), originRef.current);
-                        setTimeout(() => void reactFlow.fitView({ padding: 0.22 }), 60);
-                      }}
-                    >
-                      {tpl.name}
-                    </button>
-                  ))}
-                  <hr />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(null);
-                      fileRef.current?.click();
-                    }}
-                  >
-                    <Upload size={14} /> Import JSON…
-                  </button>
-                </div>
-              )}
               <input
                 ref={fileRef}
                 type="file"
@@ -1266,7 +1314,7 @@ function DiagramWorkspace({
                   }
                 }}
               />
-            </div>
+            </>
           )}
 
           <div className="diagram-popover-wrap">
@@ -1377,6 +1425,8 @@ function DiagramWorkspace({
           snapToGrid={snap}
           snapGrid={[12, 12]}
           connectionMode={ConnectionMode.Loose}
+          connectionRadius={24}
+          reconnectRadius={20}
           connectionLineComponent={LiveConnectionLine}
           onSelectionChange={handleSelectionChange}
           onNodeClick={(_event, clicked) => {
@@ -1397,12 +1447,26 @@ function DiagramWorkspace({
             setSelectedNodeIds([]);
             setSelectedEdgeId(null);
           }}
+          onConnectStart={(_event, params) => {
+            didConnectRef.current = false;
+            if (params.nodeId) {
+              handleDragRef.current = {
+                nodeId: params.nodeId,
+                handleId: params.handleId ?? null
+              };
+            }
+          }}
           onConnect={(connection: Connection) => {
             if (!editable || value.edges.length >= 300) return;
+            didConnectRef.current = true;
             const sourceNode = value.nodes.find((n) => n.id === connection.source);
             const targetNode = value.nodes.find((n) => n.id === connection.target);
             const fallback =
               sourceNode && targetNode ? pickBestHandlePair(sourceNode, targetNode) : null;
+            const separated =
+              sourceNode && targetNode
+                ? separateParallelEdge(sourceNode, targetNode, value.edges)
+                : {};
             const newId = randomId();
             tx(() =>
               setEdge(doc, id, newId, {
@@ -1411,7 +1475,44 @@ function DiagramWorkspace({
                 sourceHandle: connection.sourceHandle ?? fallback?.sourceHandle ?? "right",
                 targetHandle: connection.targetHandle ?? fallback?.targetHandle ?? "left-target",
                 route: "free",
-                arrow: "single"
+                arrow: "single",
+                ...(separated.waypoints ? { waypoints: separated.waypoints } : {})
+              })
+            );
+            setSelectedNodeIds([]);
+            setSelectedEdgeId(newId);
+            setInspectorDismissed(false);
+          }}
+          onConnectEnd={(event) => {
+            const drag = handleDragRef.current;
+            handleDragRef.current = null;
+            if (!editable || didConnectRef.current || !drag || value.edges.length >= 300) return;
+            const clientPt =
+              "changedTouches" in event && event.changedTouches[0]
+                ? { x: event.changedTouches[0].clientX, y: event.changedTouches[0].clientY }
+                : "clientX" in event
+                  ? { x: event.clientX, y: event.clientY }
+                  : null;
+            if (!clientPt) return;
+            const flowPt = reactFlow.screenToFlowPosition(clientPt);
+            const sourceNode = value.nodes.find((n) => n.id === drag.nodeId);
+            const targetNode = findConnectableNodeAtPoint(value.nodes, flowPt, drag.nodeId, 16);
+            if (!sourceNode || !targetNode) return;
+            const sourceHandle = drag.handleId
+              ? drag.handleId.replace(/-target$/, "")
+              : pickNearestHandle(sourceNode, flowPt, false);
+            const targetHandle = pickNearestHandle(targetNode, flowPt, true);
+            const separated = separateParallelEdge(sourceNode, targetNode, value.edges);
+            const newId = randomId();
+            tx(() =>
+              setEdge(doc, id, newId, {
+                source: sourceNode.id,
+                target: targetNode.id,
+                sourceHandle,
+                targetHandle,
+                route: "free",
+                arrow: "single",
+                ...(separated.waypoints ? { waypoints: separated.waypoints } : {})
               })
             );
             setSelectedNodeIds([]);
@@ -1420,12 +1521,15 @@ function DiagramWorkspace({
           }}
           onReconnect={(oldEdge, connection) => {
             if (!editable) return;
+            const endpointChanged =
+              oldEdge.source !== connection.source || oldEdge.target !== connection.target;
             tx(() =>
               setEdge(doc, id, oldEdge.id, {
                 source: connection.source,
                 target: connection.target,
                 sourceHandle: connection.sourceHandle ?? null,
-                targetHandle: connection.targetHandle ?? null
+                targetHandle: connection.targetHandle ?? null,
+                ...(endpointChanged ? { waypoints: [] } : {})
               })
             );
           }}
@@ -1519,18 +1623,9 @@ function DiagramWorkspace({
               {editable && (
                 <button
                   type="button"
-                  onClick={() => {
-                    const tpl = TEMPLATES[1]!;
-                    appendGraph(
-                      doc,
-                      id,
-                      layout({ nodes: tpl.nodes, edges: tpl.edges }),
-                      originRef.current
-                    );
-                    setTimeout(() => void reactFlow.fitView({ padding: 0.22 }), 60);
-                  }}
+                  onClick={() => setMenuOpen("templates")}
                 >
-                  <FolderOpen size={14} /> Start from Client & Server template
+                  <FolderOpen size={14} /> Browse 40+ templates
                 </button>
               )}
             </Panel>
@@ -1618,6 +1713,24 @@ function DiagramWorkspace({
                   strokeWidth={2}
                   strokeDasharray="6 4"
                 />
+                {previewGesture.tool === "arrow" &&
+                  Math.hypot(
+                    previewGesture.screenEnd.x - previewGesture.screenStart.x,
+                    previewGesture.screenEnd.y - previewGesture.screenStart.y
+                  ) > 6 && (
+                    <polygon
+                      points="0,0 -10,-5 -10,5"
+                      transform={`translate(${previewGesture.screenEnd.x} ${previewGesture.screenEnd.y}) rotate(${
+                        (Math.atan2(
+                          previewGesture.screenEnd.y - previewGesture.screenStart.y,
+                          previewGesture.screenEnd.x - previewGesture.screenStart.x
+                        ) *
+                          180) /
+                        Math.PI
+                      })`}
+                      fill="var(--accent)"
+                    />
+                  )}
               </svg>
             ) : (
               (() => {
@@ -1715,6 +1828,25 @@ function DiagramWorkspace({
               setTool(next);
               setMenuOpen(null);
             }}
+            onInsertBrandIcon={(icon) => {
+              const box = stageRef.current?.getBoundingClientRect();
+              const center = box
+                ? reactFlow.screenToFlowPosition({
+                    x: box.left + box.width / 2,
+                    y: box.top + box.height / 2
+                  })
+                : { x: 160, y: 160 };
+              const defaults = defaultNodeDimensions("rounded");
+              createShape(
+                "rounded",
+                {
+                  x: center.x - defaults.width / 2 + Math.round((Math.random() - 0.5) * 40),
+                  y: center.y - defaults.height / 2 + Math.round((Math.random() - 0.5) * 40)
+                },
+                { brandIcon: icon.slug, label: icon.name }
+              );
+              setTool("select");
+            }}
             pencilSettings={pencilSettings}
             onPencilSettingsChange={setPencilSettings}
           />
@@ -1759,6 +1891,36 @@ function DiagramWorkspace({
           )}
         </div>
       </div>
+
+      {menuOpen === "templates" && editable && (
+        <Suspense fallback={<p className="loading">Loading templates…</p>}>
+          <TemplateModal
+            onClose={() => setMenuOpen(null)}
+            onImportJson={() => fileRef.current?.click()}
+            onInsert={(tplGraph, tplTitle) => {
+              setMenuOpen(null);
+              if (value.nodes.length + tplGraph.nodes.length > 150) {
+                setError("Template exceeds 150-shape limit.");
+                return;
+              }
+              const offset = value.nodes.length
+                ? Math.max(...value.nodes.map((n) => (n.x ?? 0) + (n.width ?? 168))) + 120
+                : 0;
+              const shiftedNodes = tplGraph.nodes.map((n) => ({
+                ...n,
+                x: (n.x ?? 0) + offset
+              }));
+              appendGraph(
+                doc,
+                id,
+                { ...tplGraph, title: tplGraph.title ?? tplTitle, nodes: shiftedNodes },
+                originRef.current
+              );
+              setTimeout(() => void reactFlow.fitView({ padding: 0.22, duration: 220 }), 60);
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

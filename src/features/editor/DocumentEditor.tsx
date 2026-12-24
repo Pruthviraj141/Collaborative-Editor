@@ -51,9 +51,9 @@ import { TableKit } from "@tiptap/extension-table";
 import { TaskList } from "@tiptap/extension-task-list";
 import { TaskItem } from "@tiptap/extension-task-item";
 import { errorMessage, type Api, type DocumentAccess } from "../../lib/api";
-import { randomId } from "../../../shared/diagrams";
+import { randomId, setDiagramTitle } from "../../../shared/diagrams";
 import type { Graph } from "../../../shared/graph";
-import { appendGraph, useGraph } from "../diagrams/model";
+import { appendGraph, useDiagramTitle, useGraph } from "../diagrams/model";
 import Preview from "../diagrams/Preview";
 import History from "./History";
 import ShareModal from "./ShareModal";
@@ -91,11 +91,66 @@ function DiagramBlock({ node, extension, editor }: NodeViewProps) {
   const id = String(node.attrs.diagramId);
   const doc = extension.options.room.doc as Room["doc"];
   const value = useGraph(doc, id);
+  const title = useDiagramTitle(doc, id);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(title);
+  const cancelledRef = useRef(false);
+
+  useEffect(() => {
+    if (!editing) setDraft(title);
+  }, [editing, title]);
+
+  const commitTitle = () => {
+    if (!cancelledRef.current && editor.isEditable) {
+      setDiagramTitle(doc, id, draft);
+    }
+    cancelledRef.current = false;
+    setEditing(false);
+  };
+
   return (
     <NodeViewWrapper className="diagram-block" contentEditable={false}>
       <div className="diagram-block-top">
-        <span>
-          <Network size={15} /> Diagram
+        <span className="diagram-block-heading">
+          <Network size={15} />
+          {editing && editor.isEditable ? (
+            <input
+              type="text"
+              className="diagram-block-title-input"
+              aria-label="Diagram title"
+              value={draft}
+              maxLength={120}
+              autoFocus
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={commitTitle}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.currentTarget.blur();
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  cancelledRef.current = true;
+                  setDraft(title);
+                  setEditing(false);
+                }
+              }}
+            />
+          ) : (
+            <button
+              type="button"
+              className="diagram-block-title-btn"
+              disabled={!editor.isEditable}
+              title={editor.isEditable ? "Click to rename diagram" : title}
+              onClick={() => {
+                cancelledRef.current = false;
+                setDraft(title);
+                setEditing(true);
+              }}
+            >
+              {title}
+            </button>
+          )}
           {value.nodes.length > 0 && (
             <small className="diagram-block-meta">
               {value.nodes.length} {value.nodes.length === 1 ? "shape" : "shapes"}
@@ -512,7 +567,6 @@ function WritingRoom({
   const rawEditorState = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
-      words: e?.getText().trim().split(/\s+/).filter(Boolean).length ?? 0,
       blockType: e?.isActive("heading", { level: 1 })
         ? "1"
         : e?.isActive("heading", { level: 2 })
@@ -535,7 +589,6 @@ function WritingRoom({
     })
   });
   const editorState = rawEditorState ?? {
-    words: 0,
     blockType: "paragraph",
     bold: false,
     italic: false,
@@ -1276,12 +1329,11 @@ function WritingRoom({
 
         <EditorContent editor={editor} />
 
-        <div className="paper-footer">
-          <span className="word-count">
-            {editorState.words} {editorState.words === 1 ? "word" : "words"}
-          </span>
-          {editable && <span className="slash-tip">Type / for commands</span>}
-        </div>
+        {editable && (
+          <div className="paper-footer">
+            <span className="slash-tip">Type / for commands</span>
+          </div>
+        )}
       </main>
 
       {slashState.open && editable && (
@@ -1389,9 +1441,9 @@ function WritingRoom({
               <textarea
                 name="prompt"
                 rows={3}
-                minLength={8}
+                minLength={2}
                 maxLength={2000}
-                placeholder="e.g. Browser client calling an API gateway, auth service, worker queue, and PostgreSQL database"
+                placeholder="e.g. RAG chatbot, user login with cache, or microservices with Kafka"
                 required
               />
             </label>

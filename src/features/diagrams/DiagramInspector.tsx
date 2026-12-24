@@ -12,6 +12,7 @@ import {
   AlignVerticalJustifyStart,
   ArrowDown,
   ArrowDownToLine,
+  ArrowLeftRight,
   ArrowUp,
   ArrowUpToLine,
   Copy,
@@ -20,7 +21,7 @@ import {
   X
 } from "lucide-react";
 import type { GraphEdge, GraphNode } from "../../../shared/graph";
-import { EDGE_COLORS, SHAPE_SWATCHES } from "./geometry";
+import { EDGE_COLORS, SHAPE_SWATCHES, buildFlippedEdgePatch } from "./geometry";
 
 export type AlignAxis = "left" | "centerX" | "right" | "top" | "centerY" | "bottom";
 export type DistributeAxis = "horizontal" | "vertical";
@@ -496,8 +497,15 @@ export function DiagramInspector({
         )}
 
         <div className="diagram-inspector-actions">
+          <button
+            type="button"
+            title="Reverse source and target"
+            onClick={() => onPatchEdge(selectedEdge.id!, buildFlippedEdgePatch(selectedEdge))}
+          >
+            <ArrowLeftRight size={14} /> Flip
+          </button>
           <button type="button" className="danger" onClick={onDeleteSelection}>
-            <Trash2 size={14} /> Delete connector
+            <Trash2 size={14} /> Delete
           </button>
         </div>
       </aside>

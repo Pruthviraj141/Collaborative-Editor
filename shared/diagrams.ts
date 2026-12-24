@@ -15,9 +15,23 @@ export function randomId(): string {
 export function diagram(doc: Y.Doc, id: string) {
   return {
     nodes: doc.getMap<Y.Map<unknown>>(`diagram:${id}:nodes`),
-    edges: doc.getMap<Y.Map<unknown>>(`diagram:${id}:edges`)
+    edges: doc.getMap<Y.Map<unknown>>(`diagram:${id}:edges`),
+    meta: doc.getMap<unknown>(`diagram:${id}:meta`)
   };
 }
+
+export function getDiagramTitle(doc: Y.Doc, id: string): string {
+  const value = diagram(doc, id).meta.get("title");
+  return typeof value === "string" && value.trim() ? value : "Diagram";
+}
+
+export function setDiagramTitle(doc: Y.Doc, id: string, title: string, origin?: unknown) {
+  const clean = title.trim().slice(0, 120);
+  doc.transact(() => {
+    diagram(doc, id).meta.set("title", clean || "Diagram");
+  }, origin);
+}
+
 export function setNode(doc: Y.Doc, id: string, nodeId: string, fields: Record<string, unknown>) {
   const { nodes } = diagram(doc, id);
   doc.transact(() => {
@@ -26,7 +40,10 @@ export function setNode(doc: Y.Doc, id: string, nodeId: string, fields: Record<s
       node = new Y.Map();
       nodes.set(nodeId, node);
     }
-    for (const [key, value] of Object.entries(fields)) node.set(key, value);
+    for (const [key, value] of Object.entries(fields)) {
+      if (value === undefined) node.delete(key);
+      else node.set(key, value);
+    }
   });
 }
 
@@ -38,6 +55,9 @@ export function setEdge(doc: Y.Doc, id: string, edgeId: string, fields: Record<s
       edge = new Y.Map();
       edges.set(edgeId, edge);
     }
-    for (const [key, value] of Object.entries(fields)) edge.set(key, value);
+    for (const [key, value] of Object.entries(fields)) {
+      if (value === undefined) edge.delete(key);
+      else edge.set(key, value);
+    }
   });
 }

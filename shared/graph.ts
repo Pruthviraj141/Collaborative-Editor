@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { layoutGraph } from "./layout";
 
 const identifier = z
   .string()
@@ -30,12 +31,21 @@ export const SHAPE_KINDS = [
 
 export const graph = z
   .object({
+    direction: z.enum(["LR", "TB"]).optional(),
+    title: z.string().max(120).optional(),
     nodes: z
       .array(
         z.object({
           id: identifier,
           label: z.string().max(400),
           shape: z.enum(SHAPE_KINDS).optional(),
+          brandIcon: z
+            .string()
+            .min(1)
+            .max(40)
+            .regex(/^[a-z0-9-]+$/)
+            .optional(),
+          group: z.string().max(80).optional(),
           x: coordinate.optional(),
           y: coordinate.optional(),
           width: z.number().min(16).max(2400).optional(),
@@ -50,7 +60,9 @@ export const graph = z
           borderStyle: z.enum(["solid", "dashed"]).optional(),
           radius: z.number().min(0).max(64).optional(),
           fontSize: z.number().min(10).max(48).optional(),
-          fontWeight: z.union([z.literal(400), z.literal(500), z.literal(600), z.literal(700)]).optional(),
+          fontWeight: z
+            .union([z.literal(400), z.literal(500), z.literal(600), z.literal(700)])
+            .optional(),
           align: z.enum(["left", "center", "right"]).optional(),
           opacity: z.number().min(0.1).max(1).optional(),
           handles: z.union([z.literal(4), z.literal(8), z.literal(12), z.literal(16)]).optional(),
@@ -114,21 +126,5 @@ export type GraphEdge = Graph["edges"][number];
 export type ShapeKind = (typeof SHAPE_KINDS)[number];
 
 export function layout(value: Graph): Graph {
-  const depth = new Map(value.nodes.map((node) => [node.id, 0]));
-  for (let step = 0; step < Math.min(value.nodes.length, 7); step++)
-    for (const edge of value.edges)
-      depth.set(
-        edge.target,
-        Math.min(7, Math.max(depth.get(edge.target) ?? 0, (depth.get(edge.source) ?? 0) + 1))
-      );
-  const columns = new Map<number, number>();
-  return {
-    ...value,
-    nodes: value.nodes.map((node) => {
-      const column = depth.get(node.id) ?? 0;
-      const row = columns.get(column) ?? 0;
-      columns.set(column, row + 1);
-      return { ...node, x: node.x ?? column * 240, y: node.y ?? row * 124 };
-    })
-  };
+  return layoutGraph(value);
 }

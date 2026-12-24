@@ -64,7 +64,16 @@ export default function Voice({
     if (autoJoin) {
       void join();
     }
+    const onDeviceChange = () => {
+      if (!room.current || !navigator.mediaDevices?.enumerateDevices) return;
+      void navigator.mediaDevices
+        .enumerateDevices()
+        .then((list) => setDevices(list.filter((d) => d.kind === "audioinput")))
+        .catch(() => undefined);
+    };
+    navigator.mediaDevices?.addEventListener?.("devicechange", onDeviceChange);
     return () => {
+      navigator.mediaDevices?.removeEventListener?.("devicechange", onDeviceChange);
       generation.current++;
       void room.current?.disconnect();
       room.current = null;
@@ -219,8 +228,16 @@ export default function Voice({
     <div className="voice-bar is-active" role="region" aria-label="Voice room">
       <div ref={audio} hidden />
       <span className="voice-status" role="status">
-        <i className={`voice-dot ${state === "connected" ? "is-live" : ""}`} />
-        {state === "Connecting" ? "Joining…" : "Voice"}
+        <i
+          className={`voice-dot ${
+            state === "connected" ? "is-live" : state === "reconnecting" ? "is-reconnecting" : ""
+          }`}
+        />
+        {state === "Connecting"
+          ? "Joining…"
+          : state === "reconnecting"
+            ? "Reconnecting…"
+            : "Voice"}
       </span>
 
       {state !== "Connecting" && (

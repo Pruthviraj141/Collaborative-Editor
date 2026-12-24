@@ -72,6 +72,13 @@ export default memo(function SmartEdge(props: EdgeProps<ConnectedEdge>) {
     }
   }, [editingLabel, data?.label]);
 
+  useEffect(() => {
+    if (!selected || !data?.editable) return;
+    const onEditRequest = () => setEditingLabel(true);
+    window.addEventListener("writerflow-edit-edge-label", onEditRequest);
+    return () => window.removeEventListener("writerflow-edit-edge-label", onEditRequest);
+  }, [selected, data?.editable]);
+
   const activeWaypoints = liveWaypoints ?? data?.waypoints ?? [];
   const geom = buildEdgeGeometry({
     sourceX,

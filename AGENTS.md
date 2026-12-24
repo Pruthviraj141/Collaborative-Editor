@@ -16,7 +16,7 @@ Browser code belongs in `src`, Worker code in `worker`, pure contracts in `share
 - Persist incremental updates and acknowledge durability before showing Saved. Never silently load an empty document after a failed read.
 - Diagram nodes and edges have independent shared records; never replace the whole diagram for an individual change. Viewport/pan/panels are local; cursors/selections are awareness. Asset binaries belong in Storage, never Yjs.
 - Authorize HTTP, WebSocket, AI, asset and voice operations on the server. A document ID grants no access. Registered users authenticate via Supabase username/password; unauthenticated share-link visitors (`/s/:token`) authenticate via server-validated, revocable document-scoped share tokens mapped to internal confirmed guest Supabase sessions. Recheck/revoke room access as specified in permissions docs.
-- Keep diagram and voice engines lazy. Voice transport is LiveKit audio only and independent from saving.
+- Keep diagram, templates, architecture icons, layout, and voice engines lazy where practical. Voice transport is LiveKit audio only and independent from saving.
 - Preserve legacy migration history and original content. New SQL is draft until tested in an isolated development database. Never expose secrets in browser bundles, logs, fixtures or commits.
 
 ## Development and verification

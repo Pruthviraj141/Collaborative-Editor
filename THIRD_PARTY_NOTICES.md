@@ -27,3 +27,5 @@ SOFTWARE.
 ```
 
 Project-scoped development skills retain upstream notices: Cloudflare skills Apache-2.0 at `.agents/skills/CLOUDFLARE-LICENSE`; Supabase skills MIT at `.agents/skills/SUPABASE-LICENSE`; OpenAI skill license files accompany copied skill directories. Exact source commits and installation status: [skills and MCP](docs/skills-and-mcp.md). Runtime package licenses remain in installed package distributions and lockfile provenance; deployment must preserve required notices for copied code/assets.
+
+Architecture icon catalog (`src/features/diagrams/iconCatalog.ts`) includes simplified vector glyphs and monogram badges referencing standard technology brands and generic infrastructure symbols inspired by Simple Icons (CC0 1.0 Public Domain) and Lucide (ISC License). All product names, logos, and brands remain the property of their respective owners; icons are used purely for technical diagramming identification.

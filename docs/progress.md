@@ -1,5 +1,16 @@
 # Progress
 
+## Phase 1.5 — Lightweight product refinement
+
+Refined WriterFlow without rebuilding or adding backend services/dependencies (and removed unused `clsx` and `tailwind-merge`). See [PHASE-1.5-REPORT.md](../PHASE-1.5-REPORT.md) for bundle deltas, verification results, and Phase 2 readiness.
+
+- **Wider writing workspace & inline diagram titles (`src/features/editor/DocumentEditor.tsx`, `shared/diagrams.ts`, `src/features/diagrams/model.ts`, `src/styles/index.css`)**: Widened `.paper` to `min(calc(100% - 32px), 1080px)`, removed word counts completely while preserving diagram `shape · link` counts, and added inline editable diagram titles backed by Yjs `diagram:<id>:meta` (`Enter` saves, `Escape` cancels and resets `cancelledRef`, viewer read-only, collaborative sync & reload persistence).
+- **Deterministic layered layout & upgraded AI generation (`shared/layout.ts`, `shared/graph.ts`, `worker/ai.ts`)**: Added a 0-dependency Sugiyama-style layout engine supporting DAG longest-path layering, barycenter crossing minimization, `LR`/`TB` directions, DFS cycle/feedback back-edge perimeter routing, automatic `group` boundary frames, and smart handle selection. Upgraded Groq generation to output structured graphs (up to 24 nodes / 48 edges) with boundaries, decisions, feedback loops, and `brandIcon` slugs.
+- **Lazy 42-template gallery & 55-icon catalog (`src/features/diagrams/templates.ts`, `TemplateModal.tsx`, `iconCatalog.ts`, `BrandIcon.tsx`, `DiagramToolbar.tsx`, `DiagramEditor.tsx`, `ShapeNode.tsx`, `Preview.tsx`)**: Added searchable lazy-loaded templates across 5 categories with live SVG thumbnails and one-click undoable insertion, searchable lazy-loaded architecture logos/icons with click/drag placement and SVG/PNG export support, on-demand Auto Layout button, inline diagram topbar title, and auto-selection after duplicate/paste.
+- **Voice polish (`src/features/voice/Voice.tsx`)**: Added pulsing `Reconnecting…` indicator and `devicechange` listener for graceful microphone updates.
+
+Verified with `pnpm check` (typecheck, lint, 9/9 unit tests, workerd runtime test, build + secret scan), `pnpm test:integration`, `pnpm test:e2e` (2/2), `pnpm verify:voice`, `pnpm cf:dry-run`, `node scripts/verify-repair.mjs` (16/16 workflows), and real Chrome Phase 1.5 checks (1080px paper, no word counts, inline title Escape/Enter + reload + guest sync, 42-template modal, lazy icon picker, Auto Layout, 390px mobile, and 50-node / 100-edge stress render & drag). No push or deployment performed.
+
 ## UI/UX, diagram editor, and guest link sharing repair
 
 Fixed broken invitation redemption, added no-login shareable links (`/s/:token`), overhauled the React Flow diagram editor and Tiptap writing experience, and made LiveKit voice persistent across writing and diagram views:

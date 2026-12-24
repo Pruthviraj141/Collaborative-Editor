@@ -340,6 +340,174 @@ function outwardVector(side: ConnectionSide) {
   }
 }
 
+export function findConnectableNodeAtPoint(
+  nodes: GraphNode[],
+  pt: { x: number; y: number },
+  excludeId?: string,
+  padding = 12
+): GraphNode | undefined {
+  const sorted = [...nodes].sort((a, b) => (b.layer ?? 0) - (a.layer ?? 0));
+  return sorted.find((node) => {
+    if (node.id === excludeId || node.shape === "line" || node.shape === "freehand") return false;
+    const box = nodeBounds(node);
+    const inOuter =
+      pt.x >= box.x - padding &&
+      pt.x <= box.x + box.width + padding &&
+      pt.y >= box.y - padding &&
+      pt.y <= box.y + box.height + padding;
+    if (!inOuter) return false;
+    // Frames act as background containers: only treat perimeter border as a connection target
+    if (node.shape === "frame") {
+      const innerPad = 14;
+      const inInterior =
+        pt.x > box.x + innerPad &&
+        pt.x < box.x + box.width - innerPad &&
+        pt.y > box.y + innerPad &&
+        pt.y < box.y + box.height - innerPad;
+      return !inInterior;
+    }
+    return true;
+  });
+}
+
+export function buildFlippedEdgePatch(edge: GraphEdge): Partial<GraphEdge> {
+  const srcHandle = edge.targetHandle ? edge.targetHandle.replace(/-target$/, "") : null;
+  const tgtHandle = edge.sourceHandle
+    ? `${edge.sourceHandle.replace(/-target$/, "")}-target`
+    : null;
+  return {
+    source: edge.target,
+    target: edge.source,
+    sourceHandle: srcHandle,
+    targetHandle: tgtHandle,
+    waypoints: edge.waypoints?.length ? [...edge.waypoints].reverse() : undefined
+  };
+}
+
+export function separateParallelEdge(
+  source: GraphNode,
+  target: GraphNode,
+  existingEdges: GraphEdge[],
+  waypoints?: { x: number; y: number }[]
+): { waypoints?: { x: number; y: number }[] } {
+  if (waypoints?.length || source.id === target.id) return { waypoints };
+  const siblingCount = existingEdges.filter(
+    (e) =>
+      (e.source === source.id && e.target === target.id) ||
+      (e.source === target.id && e.target === source.id)
+  ).length;
+  if (siblingCount === 0) return {};
+
+  const a = nodeBounds(source);
+  const b = nodeBounds(target);
+  const ax = a.x + a.width / 2;
+  const ay = a.y + a.height / 2;
+  const bx = b.x + b.width / 2;
+  const by = b.y + b.height / 2;
+  const dx = bx - ax;
+  const dy = by - ay;
+  const len = Math.hypot(dx, dy) || 1;
+  // Normal perpendicular to source->target chord; alternates sides so 2nd/3rd parallel edges fan out cleanly
+  const nx = -dy / len;
+  const ny = dx / len;
+  const side = siblingCount % 2 === 1 ? 1 : -1;
+  const magnitude = 34 * Math.ceil(siblingCount / 2);
+  return {
+    waypoints: [
+      {
+        x: Math.round((ax + bx) / 2 + nx * magnitude * side),
+        y: Math.round((ay + by) / 2 + ny * magnitude * side)
+      }
+    ]
+  };
+}
+
+function buildOrthogonalPoints(
+  lineSource: { x: number; y: number },
+  lineTarget: { x: number; y: number },
+  sourceSide: ConnectionSide,
+  targetSide: ConnectionSide
+): { x: number; y: number }[] {
+  const sourceOut = outwardVector(sourceSide);
+  const targetOut = outwardVector(targetSide);
+  const verticalSource = sourceSide === "top" || sourceSide === "bottom";
+  const verticalTarget = targetSide === "top" || targetSide === "bottom";
+  const stub = 24;
+  const p1 = { x: lineSource.x + sourceOut.x * stub, y: lineSource.y + sourceOut.y * stub };
+  const p2 = { x: lineTarget.x + targetOut.x * stub, y: lineTarget.y + targetOut.y * stub };
+  const midX = (lineSource.x + lineTarget.x) / 2;
+  const midY = (lineSource.y + lineTarget.y) / 2;
+
+  // Same axis (horizontal->horizontal or vertical->vertical)
+  if (verticalSource === verticalTarget) {
+    // Same side (e.g. bottom->bottom or right->right): route cleanly outside outermost stub
+    if (sourceSide === targetSide) {
+      if (sourceSide === "right") {
+        const edgeX = Math.max(p1.x, p2.x);
+        return [lineSource, { x: edgeX, y: lineSource.y }, { x: edgeX, y: lineTarget.y }, lineTarget];
+      }
+      if (sourceSide === "left") {
+        const edgeX = Math.min(p1.x, p2.x);
+        return [lineSource, { x: edgeX, y: lineSource.y }, { x: edgeX, y: lineTarget.y }, lineTarget];
+      }
+      if (sourceSide === "bottom") {
+        const edgeY = Math.max(p1.y, p2.y);
+        return [lineSource, { x: lineSource.x, y: edgeY }, { x: lineTarget.x, y: edgeY }, lineTarget];
+      }
+      const edgeY = Math.min(p1.y, p2.y);
+      return [lineSource, { x: lineSource.x, y: edgeY }, { x: lineTarget.x, y: edgeY }, lineTarget];
+    }
+
+    // Opposing sides (right->left, bottom->top, etc.)
+    const forward = verticalSource
+      ? (lineTarget.y - lineSource.y) * sourceOut.y >= 24
+      : (lineTarget.x - lineSource.x) * sourceOut.x >= 24;
+    if (forward) {
+      return verticalSource
+        ? [lineSource, { x: lineSource.x, y: midY }, { x: lineTarget.x, y: midY }, lineTarget]
+        : [lineSource, { x: midX, y: lineSource.y }, { x: midX, y: lineTarget.y }, lineTarget];
+    }
+
+    // Target is behind source's exit direction: step out by stub and detour cleanly around
+    if (verticalSource) {
+      const detourX = Math.abs(p1.x - p2.x) < 40 ? p1.x + 64 : (p1.x + p2.x) / 2;
+      return [
+        lineSource,
+        p1,
+        { x: detourX, y: p1.y },
+        { x: detourX, y: p2.y },
+        p2,
+        lineTarget
+      ];
+    }
+    const detourY = Math.abs(p1.y - p2.y) < 40 ? p1.y + 64 : (p1.y + p2.y) / 2;
+    return [
+      lineSource,
+      p1,
+      { x: p1.x, y: detourY },
+      { x: p2.x, y: detourY },
+      p2,
+      lineTarget
+    ];
+  }
+
+  // Perpendicular sides: check if single-corner L bend obeys both outward normals cleanly
+  const corner = verticalSource
+    ? { x: lineSource.x, y: lineTarget.y }
+    : { x: lineTarget.x, y: lineSource.y };
+  const sDot =
+    (corner.x - lineSource.x) * sourceOut.x + (corner.y - lineSource.y) * sourceOut.y;
+  const tDot =
+    (corner.x - lineTarget.x) * targetOut.x + (corner.y - lineTarget.y) * targetOut.y;
+  if (sDot >= 12 && tDot >= 12) {
+    return [lineSource, corner, lineTarget];
+  }
+
+  return verticalSource
+    ? [lineSource, p1, { x: p2.x, y: p1.y }, p2, lineTarget]
+    : [lineSource, p1, { x: p1.x, y: p2.y }, p2, lineTarget];
+}
+
 export function buildEdgeGeometry({
   sourceX,
   sourceY,
@@ -366,28 +534,28 @@ export function buildEdgeGeometry({
   const sourceOut = outwardVector(sourceSide);
   const targetOut = outwardVector(targetSide);
   const dist = Math.hypot(lineTarget.x - lineSource.x, lineTarget.y - lineSource.y);
-  const curveDistance = Math.max(48, Math.min(140, dist * 0.36));
-  const controlOne = {
-    x: lineSource.x + sourceOut.x * curveDistance,
-    y: lineSource.y + sourceOut.y * curveDistance
-  };
-  const controlTwo = {
-    x: lineTarget.x + targetOut.x * curveDistance,
-    y: lineTarget.y + targetOut.y * curveDistance
-  };
-  const verticalSource = sourceSide === "top" || sourceSide === "bottom";
-  const verticalTarget = targetSide === "top" || targetSide === "bottom";
-  const midX = (lineSource.x + lineTarget.x) / 2;
-  const midY = (lineSource.y + lineTarget.y) / 2;
+  const sameSideLoop = dist < 12 && sourceSide === targetSide;
+  const curveDistance = sameSideLoop ? 64 : Math.max(48, Math.min(140, dist * 0.36));
+  const controlOne = sameSideLoop
+    ? {
+        x: lineSource.x + sourceOut.x * curveDistance + (sourceOut.y === 0 ? 0 : -36),
+        y: lineSource.y + sourceOut.y * curveDistance + (sourceOut.x === 0 ? 0 : -36)
+      }
+    : {
+        x: lineSource.x + sourceOut.x * curveDistance,
+        y: lineSource.y + sourceOut.y * curveDistance
+      };
+  const controlTwo = sameSideLoop
+    ? {
+        x: lineTarget.x + targetOut.x * curveDistance + (targetOut.y === 0 ? 0 : 36),
+        y: lineTarget.y + targetOut.y * curveDistance + (targetOut.x === 0 ? 0 : 36)
+      }
+    : {
+        x: lineTarget.x + targetOut.x * curveDistance,
+        y: lineTarget.y + targetOut.y * curveDistance
+      };
 
-  const orthogonalPoints =
-    verticalSource !== verticalTarget
-      ? verticalSource
-        ? [lineSource, { x: lineSource.x, y: lineTarget.y }, lineTarget]
-        : [lineSource, { x: lineTarget.x, y: lineSource.y }, lineTarget]
-      : verticalTarget
-        ? [lineSource, { x: lineSource.x, y: midY }, { x: lineTarget.x, y: midY }, lineTarget]
-        : [lineSource, { x: midX, y: lineSource.y }, { x: midX, y: lineTarget.y }, lineTarget];
+  const orthogonalPoints = buildOrthogonalPoints(lineSource, lineTarget, sourceSide, targetSide);
 
   const explicitWaypoints = waypoints?.length ? waypoints : undefined;
   const routePoints = explicitWaypoints

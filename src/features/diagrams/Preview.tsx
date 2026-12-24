@@ -1,4 +1,7 @@
+import { useEffect, useState } from "react";
 import type { Graph, GraphNode } from "../../../shared/graph";
+import { getCachedBrandIcon, loadIconCatalog } from "./BrandIcon";
+import type { ArchitectureIcon } from "./iconCatalog";
 import { buildEdgeGeometry, computeHandleAnchor, nodeBounds, pickBestHandlePair } from "./geometry";
 
 export function bounds(nodes: GraphNode[]) {
@@ -15,6 +18,19 @@ export default function Preview({ value, sequence }: { value: Graph; sequence: s
   const { left, top, width, height } = bounds(value.nodes);
   const lookup = new Map(value.nodes.map((node) => [node.id, node]));
   const sortedNodes = [...value.nodes].sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0));
+  const needsBrandIcons = value.nodes.some((n) => Boolean(n.brandIcon));
+  const [iconMap, setIconMap] = useState<ReadonlyMap<string, ArchitectureIcon> | null>(null);
+
+  useEffect(() => {
+    if (!needsBrandIcons || iconMap) return;
+    let active = true;
+    void loadIconCatalog().then((loaded) => {
+      if (active) setIconMap(loaded);
+    });
+    return () => {
+      active = false;
+    };
+  }, [iconMap, needsBrandIcons]);
 
   return (
     <svg
@@ -78,7 +94,16 @@ export default function Preview({ value, sequence }: { value: Graph; sequence: s
 
         const radius = node.radius ?? (node.shape === "rounded" ? 14 : node.shape === "frame" ? 10 : 6);
         const lines = node.label.split("\n");
-        const textX = node.align === "left" ? 12 : node.align === "right" ? w - 12 : w / 2;
+        const brandIcon = node.brandIcon
+          ? iconMap?.get(node.brandIcon) ?? getCachedBrandIcon(node.brandIcon)
+          : undefined;
+        const iconOffset = brandIcon && node.shape !== "frame" ? 11 : 0;
+        const textX =
+          node.align === "left"
+            ? 12 + iconOffset * 2
+            : node.align === "right"
+              ? w - 12
+              : w / 2 + iconOffset;
         const anchor = node.align === "left" ? "start" : node.align === "right" ? "end" : "middle";
         const baseTextY = node.shape === "frame" ? 18 : h / 2 - ((lines.length - 1) * fontSize * 1.25) / 2;
 
@@ -134,6 +159,42 @@ export default function Preview({ value, sequence }: { value: Graph; sequence: s
                 strokeWidth={strokeW}
                 strokeDasharray={dashArray}
               />
+            )}
+            {brandIcon && node.shape !== "frame" && (
+              <g
+                transform={`translate(${
+                  node.align === "left" ? 10 : Math.max(10, w / 2 - Math.min(w / 2 - 14, lines[0]!.length * 3.8 + 14))
+                } ${h / 2 - 9})`}
+              >
+                {brandIcon.monogram ? (
+                  <>
+                    <rect width="18" height="18" rx="4" fill={brandIcon.color} />
+                    <text
+                      x="9"
+                      y="9.5"
+                      textAnchor="middle"
+                      dominantBaseline="middle"
+                      fill="#ffffff"
+                      fontSize={brandIcon.monogram.length >= 3 ? "6.5" : "8.5"}
+                      fontWeight="700"
+                      fontFamily="system-ui, sans-serif"
+                    >
+                      {brandIcon.monogram}
+                    </text>
+                  </>
+                ) : (
+                  <svg width="18" height="18" viewBox="0 0 24 24">
+                    <path
+                      d={brandIcon.d}
+                      fill={brandIcon.stroke ? "none" : brandIcon.color}
+                      stroke={brandIcon.stroke ? brandIcon.color : "none"}
+                      strokeWidth={brandIcon.stroke ? 2 : undefined}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                )}
+              </g>
             )}
             {node.label && (
               <text

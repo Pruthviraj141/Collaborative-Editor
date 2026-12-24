@@ -27,6 +27,7 @@ import {
   type PointerEvent as ReactPointerEvent
 } from "react";
 import type { GraphNode, ShapeKind } from "../../../shared/graph";
+import { BrandIcon } from "./BrandIcon";
 import {
   connectionPointCount,
   connectionPointsFor,
@@ -524,10 +525,16 @@ export const ShapeNode = memo(function ShapeNode({
             </div>
           ) : (
             <div className="diagram-shape-content">
-              {Icon && (
+              {data.brandIcon ? (
                 <span className="diagram-shape-icon" aria-hidden="true">
-                  <Icon size={17} strokeWidth={1.9} />
+                  <BrandIcon slug={data.brandIcon} size={18} />
                 </span>
+              ) : (
+                Icon && (
+                  <span className="diagram-shape-icon" aria-hidden="true">
+                    <Icon size={17} strokeWidth={1.9} />
+                  </span>
+                )
               )}
               {editing ? (
                 <InlineLabelEditor
