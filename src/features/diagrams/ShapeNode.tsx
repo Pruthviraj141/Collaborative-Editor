@@ -27,6 +27,7 @@ import {
   type PointerEvent as ReactPointerEvent
 } from "react";
 import type { GraphNode, ShapeKind } from "../../../shared/graph";
+import { DEFAULT_DIAGRAM_SWATCH } from "../../../shared/diagramColors";
 import { BrandIcon } from "./BrandIcon";
 import { diagramPaint } from "./diagramPaint";
 import {
@@ -222,9 +223,9 @@ export const ShapeNode = memo(function ShapeNode({
     shape === "text" || shape === "freehand" || shape === "line"
       ? "transparent"
       : shape === "frame"
-        ? diagramPaint("frame", data.fill ?? "rgba(227, 240, 235, 0.3)")
-        : diagramPaint("fill", data.fill ?? "#e3f0eb");
-  const border = diagramPaint("stroke", data.border ?? "#527578");
+        ? diagramPaint("frame", data.fill ?? DEFAULT_DIAGRAM_SWATCH.fill)
+        : diagramPaint("fill", data.fill ?? DEFAULT_DIAGRAM_SWATCH.fill);
+  const border = diagramPaint("stroke", data.border ?? DEFAULT_DIAGRAM_SWATCH.border);
   const borderWidth = data.borderWidth ?? 1.5;
   const borderStyle = data.borderStyle === "dashed" || shape === "frame" ? "dashed" : "solid";
   const radius =
@@ -237,7 +238,7 @@ export const ShapeNode = memo(function ShapeNode({
           : `${data.radius ?? 6}px`;
   const textColor =
     data.textColor || (shape !== "text" && shape !== "frame")
-      ? diagramPaint("text", data.textColor ?? "#18332d")
+      ? diagramPaint("text", data.textColor ?? DEFAULT_DIAGRAM_SWATCH.textColor)
       : "var(--ink)";
   const fontSize = data.fontSize ?? 13;
   const fontWeight = data.fontWeight ?? (shape === "frame" ? 600 : 500);

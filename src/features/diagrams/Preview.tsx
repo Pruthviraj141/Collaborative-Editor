@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Graph, GraphNode } from "../../../shared/graph";
+import { DEFAULT_DIAGRAM_SWATCH } from "../../../shared/diagramColors";
 import { getCachedBrandIcon, loadIconCatalog } from "./BrandIcon";
 import { diagramPaint } from "./diagramPaint";
 import type { ArchitectureIcon } from "./iconCatalog";
@@ -60,15 +61,13 @@ export default function Preview({
         const box = nodeBounds(node);
         const w = box.width;
         const h = box.height;
-        const strokeColor = paint("stroke", node.border ?? "#527578");
+        const strokeColor = paint("stroke", node.border ?? DEFAULT_DIAGRAM_SWATCH.border);
         const strokeW = node.borderWidth ?? 1.5;
         const fill =
           node.shape === "text" || node.shape === "freehand" || node.shape === "line"
             ? "none"
-            : node.shape === "frame"
-              ? paint("frame", node.fill ?? "#f5f8f7")
-              : paint("fill", node.fill ?? "#e3f0eb");
-        const textColor = paint("text", node.textColor ?? "#18332d");
+            : paint(node.shape === "frame" ? "frame" : "fill", node.fill ?? DEFAULT_DIAGRAM_SWATCH.fill);
+        const textColor = paint("text", node.textColor ?? DEFAULT_DIAGRAM_SWATCH.textColor);
         const fontSize = node.fontSize ?? 13;
         const dashArray = node.borderStyle === "dashed" || node.shape === "frame" ? "6 4" : undefined;
 
@@ -270,7 +269,7 @@ export default function Preview({
           waypoints: edge.waypoints,
           labelPosition: edge.labelPosition ?? 0.5
         });
-        const stroke = paint("stroke", edge.stroke ?? "#527578");
+        const stroke = paint("stroke", edge.stroke ?? DEFAULT_DIAGRAM_SWATCH.border);
         return (
           <g key={edge.id ?? `${edge.source}:${edge.target}`}>
             <path

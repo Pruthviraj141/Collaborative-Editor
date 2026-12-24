@@ -1,4 +1,5 @@
 import type { GraphEdge, GraphNode, ShapeKind } from "../../../shared/graph";
+import { DEFAULT_DIAGRAM_SWATCH } from "../../../shared/diagramColors";
 
 export type ConnectionPointCount = 4 | 8 | 12 | 16;
 export type ConnectionSide = "top" | "right" | "bottom" | "left";
@@ -25,7 +26,7 @@ export type Swatch = {
 
 export const SHAPE_SWATCHES: readonly Swatch[] = [
   { name: "Sage", fill: "#e3f0eb", border: "#527578", textColor: "#18332d" },
-  { name: "Sky", fill: "#ddf4ff", border: "#4d8ca8", textColor: "#153647" },
+  DEFAULT_DIAGRAM_SWATCH,
   { name: "Sand", fill: "#fff3d9", border: "#b8873d", textColor: "#4b3515" },
   { name: "Lavender", fill: "#eceaff", border: "#7d77c2", textColor: "#282552" },
   { name: "Rose", fill: "#ffe4ea", border: "#c26c82", textColor: "#4f1e2b" },
@@ -36,6 +37,7 @@ export const SHAPE_SWATCHES: readonly Swatch[] = [
 ];
 
 export const EDGE_COLORS = [
+  DEFAULT_DIAGRAM_SWATCH.border,
   "#527578",
   "#176451",
   "#0369a1",

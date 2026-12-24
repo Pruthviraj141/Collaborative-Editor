@@ -1,4 +1,5 @@
 import type { Graph, GraphEdge, GraphNode, ShapeKind } from "./graph";
+import { DEFAULT_DIAGRAM_SWATCH } from "./diagramColors";
 
 function baseSize(shape?: ShapeKind): { width: number; height: number } {
   switch (shape) {
@@ -48,14 +49,6 @@ function slug(text: string): string {
       .slice(0, 32) || "group"
   );
 }
-
-const FRAME_PALETTES = [
-  { fill: "#f2f7f5", border: "#7ca298" },
-  { fill: "#f1f6fb", border: "#7ea1bf" },
-  { fill: "#faf6ee", border: "#c2a673" },
-  { fill: "#f5f3fa", border: "#9a8fc2" },
-  { fill: "#faf2f4", border: "#c28a99" }
-] as const;
 
 /**
  * Deterministic Sugiyama-style layered layout (0 external dependencies).
@@ -283,7 +276,7 @@ export function layoutGraph(
       list.push(node);
       groups.set(key, list);
     }
-    let paletteIdx = 0;
+    let frameIdx = 0;
     for (const [groupName, members] of groups) {
       if (!members.length) continue;
       const existing = existingFrames.find((f) => f.label === groupName);
@@ -295,9 +288,8 @@ export function layoutGraph(
       const minY = Math.min(...members.map((m) => m.y ?? 0)) - padTop;
       const maxX = Math.max(...members.map((m) => (m.x ?? 0) + (m.width ?? 168))) + padX;
       const maxY = Math.max(...members.map((m) => (m.y ?? 0) + (m.height ?? 68))) + padBottom;
-      const palette = FRAME_PALETTES[paletteIdx % FRAME_PALETTES.length]!;
-      paletteIdx++;
-      const frameId = `frame-${slug(groupName)}-${paletteIdx}`;
+      frameIdx++;
+      const frameId = `frame-${slug(groupName)}-${frameIdx}`;
       if (!nodeMap.has(frameId)) {
         synthesizedFrames.push({
           id: frameId,
@@ -307,8 +299,8 @@ export function layoutGraph(
           y: Math.round(minY),
           width: Math.round(maxX - minX),
           height: Math.round(maxY - minY),
-          fill: palette.fill,
-          border: palette.border,
+          fill: DEFAULT_DIAGRAM_SWATCH.fill,
+          border: DEFAULT_DIAGRAM_SWATCH.border,
           borderStyle: "dashed",
           borderWidth: 1.5,
           radius: 12,

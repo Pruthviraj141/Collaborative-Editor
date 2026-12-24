@@ -7,3 +7,5 @@ Spacing 4/8/12/16/24/32/48; writing measure 68-76 characters; sidebar 240px, ins
 Component inventory: Button/IconButton, Input/Textarea, Dialog/Sheet, Popover, DropdownMenu, Tooltip, Tabs, Avatar, Badge, Separator, Toast, Skeleton, EmptyState, ErrorBanner, SaveStatus. Select shadcn source only when needed; retain upstream notices and use accessible primitive behavior. Avoid bulk component installation. Core controls need default/hover/focus/disabled/busy/destructive states. Themes use root data-theme and persist user preference, falling back to system.
 
 The matte dark theme uses charcoal surfaces and light neutral ink. Diagram canvases and previews use a near-black background, pale connectors, light labels, and dark fills with a subtle tint from the chosen colors. The theme applies at render time. Saved diagram colors and standalone exports keep their authored values.
+
+Sky, the second quick palette swatch, is the default fill, border, and text color for diagram shapes without authored colors. New generated group frames and unstyled connectors use its blue tones. Explicitly chosen colors in existing diagrams remain unchanged.

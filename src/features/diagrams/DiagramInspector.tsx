@@ -21,6 +21,7 @@ import {
   X
 } from "lucide-react";
 import type { GraphEdge, GraphNode } from "../../../shared/graph";
+import { DEFAULT_DIAGRAM_SWATCH } from "../../../shared/diagramColors";
 import { EDGE_COLORS, SHAPE_SWATCHES, buildFlippedEdgePatch } from "./geometry";
 
 export type AlignAxis = "left" | "centerX" | "right" | "top" | "centerY" | "bottom";
@@ -176,7 +177,7 @@ export function DiagramInspector({
                 <button
                   key={swatch.name}
                   type="button"
-                  className={`diagram-swatch-chip ${node.fill === swatch.fill ? "is-active" : ""}`}
+                  className={`diagram-swatch-chip ${(node.fill ?? DEFAULT_DIAGRAM_SWATCH.fill) === swatch.fill ? "is-active" : ""}`}
                   title={swatch.name}
                   aria-label={`${swatch.name} palette`}
                   style={{ background: swatch.fill, borderColor: swatch.border }}
@@ -196,7 +197,7 @@ export function DiagramInspector({
                 <input
                   type="color"
                   aria-label="Fill color"
-                  value={node.fill && node.fill !== "transparent" ? node.fill : "#e3f0eb"}
+                  value={node.fill && node.fill !== "transparent" ? node.fill : DEFAULT_DIAGRAM_SWATCH.fill}
                   onChange={(e) => onPatchNode(node.id, { fill: e.target.value })}
                 />
               </label>
@@ -205,7 +206,7 @@ export function DiagramInspector({
                 <input
                   type="color"
                   aria-label="Border color"
-                  value={node.border && node.border !== "transparent" ? node.border : "#527578"}
+                  value={node.border && node.border !== "transparent" ? node.border : DEFAULT_DIAGRAM_SWATCH.border}
                   onChange={(e) => onPatchNode(node.id, { border: e.target.value })}
                 />
               </label>
@@ -220,7 +221,7 @@ export function DiagramInspector({
               <input
                 type="color"
                 aria-label="Stroke color"
-                value={node.border && node.border !== "transparent" ? node.border : "#527578"}
+                value={node.border && node.border !== "transparent" ? node.border : DEFAULT_DIAGRAM_SWATCH.border}
                 onChange={(e) => onPatchNode(node.id, { border: e.target.value })}
               />
             </label>
@@ -456,7 +457,7 @@ export function DiagramInspector({
               <button
                 key={color}
                 type="button"
-                className={`diagram-color-dot ${(selectedEdge.stroke ?? "#527578") === color ? "is-active" : ""}`}
+                className={`diagram-color-dot ${(selectedEdge.stroke ?? DEFAULT_DIAGRAM_SWATCH.border) === color ? "is-active" : ""}`}
                 style={{ background: color }}
                 aria-label={`Connector color ${color}`}
                 onClick={() => onPatchEdge(selectedEdge.id!, { stroke: color })}

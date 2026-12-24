@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import * as Y from "yjs";
 import { diagram, getDiagramTitle, setDiagramTitle, setNode } from "../shared/diagrams";
+import { DEFAULT_DIAGRAM_SWATCH } from "../shared/diagramColors";
 import { graph } from "../shared/graph";
 import { layoutGraph } from "../shared/layout";
 import { normalizeAiGraph } from "../worker/ai";
@@ -13,8 +14,26 @@ import {
   connectionPointsFor,
   findConnectableNodeAtPoint,
   remapEdgeHandlesForNode,
-  separateParallelEdge
+  separateParallelEdge,
+  SHAPE_SWATCHES
 } from "../src/features/diagrams/geometry";
+
+test("Sky is the diagram default and generated frames use it", () => {
+  expect(SHAPE_SWATCHES[1]).toEqual(DEFAULT_DIAGRAM_SWATCH);
+  const result = layoutGraph({
+    nodes: [
+      { id: "service", label: "Service", group: "Core" },
+      { id: "database", label: "Database", group: "Data", fill: "#ffe4ea" }
+    ],
+    edges: [{ source: "service", target: "database" }]
+  });
+  const frames = result.nodes.filter((node) => node.shape === "frame");
+  expect(frames).toHaveLength(2);
+  expect(frames.every((frame) =>
+    frame.fill === DEFAULT_DIAGRAM_SWATCH.fill && frame.border === DEFAULT_DIAGRAM_SWATCH.border
+  )).toBe(true);
+  expect(result.nodes.find((node) => node.id === "database")?.fill).toBe("#ffe4ea");
+});
 
 test("independent diagram fields merge without scene replacement", () => {
   const a = new Y.Doc(),

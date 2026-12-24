@@ -15,6 +15,7 @@ import {
   type PointerEvent as ReactPointerEvent
 } from "react";
 import type { GraphEdge } from "../../../shared/graph";
+import { DEFAULT_DIAGRAM_SWATCH } from "../../../shared/diagramColors";
 import { diagramPaint } from "./diagramPaint";
 import { buildEdgeGeometry, type ConnectionSide } from "./geometry";
 
@@ -94,7 +95,7 @@ export default memo(function SmartEdge(props: EdgeProps<ConnectedEdge>) {
   });
 
   const stroke =
-    selected && !data?.stroke ? "var(--accent)" : diagramPaint("stroke", data?.stroke ?? "#527578");
+    selected && !data?.stroke ? "var(--accent)" : diagramPaint("stroke", data?.stroke ?? DEFAULT_DIAGRAM_SWATCH.border);
   const strokeWidth = data?.width ?? 2;
   const arrow = data?.arrow ?? "single";
   const editable = Boolean(data?.editable);
