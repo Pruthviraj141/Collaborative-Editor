@@ -2951,15 +2951,50 @@ h2 {
   display: block;
 }
 
-.diagram-arch-gif {
-  width: 20px;
-  height: 20px;
+.diagram-arch-animated-icon {
   display: block;
-  object-fit: contain;
+  overflow: visible;
 }
 
-.diagram-workspace[data-diagram-theme="dark"] .diagram-arch-gif {
-  filter: invert(0.92) brightness(1.08);
+.diagram-arch-animated-icon .arch-shape-tri,
+.diagram-arch-animated-icon .arch-shape-sq,
+.diagram-arch-animated-icon .arch-shape-cir {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: arch-shape-wave 3.6s ease-in-out infinite;
+}
+
+.diagram-arch-animated-icon .arch-shape-sq {
+  animation-delay: 0.28s;
+}
+
+.diagram-arch-animated-icon .arch-shape-cir {
+  animation-delay: 0.56s;
+}
+
+@keyframes arch-shape-wave {
+  0%,
+  55%,
+  100% {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+  }
+  70% {
+    transform: translateY(-1.8px) scale(1.16);
+    opacity: 0.72;
+  }
+  84% {
+    transform: translateY(0.3px) scale(0.98);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .diagram-arch-animated-icon .arch-shape-tri,
+  .diagram-arch-animated-icon .arch-shape-sq,
+  .diagram-arch-animated-icon .arch-shape-cir {
+    animation: none;
+  }
 }
 
 .diagram-icon-library {
