@@ -19,7 +19,9 @@ import {
   Search,
   Server,
   Shapes,
+  Sparkles,
   Square,
+  Triangle,
   Type,
   User
 } from "lucide-react";
@@ -31,7 +33,12 @@ import type { ArchitectureIcon, IconCategory } from "./iconCatalog";
 import { EDGE_COLORS } from "./geometry";
 
 export type PencilStyle = "solid" | "dashed" | "dotted";
-export type PencilSettings = { color: string; thickness: number; style: PencilStyle };
+export type PencilSettings = {
+  color: string;
+  thickness: number;
+  style: PencilStyle;
+  smart: boolean;
+};
 export type DiagramTool =
   | "hand"
   | "select"
@@ -74,6 +81,7 @@ const ARCH_SHAPES: readonly {
   label: string;
   icon: LucideIcon;
 }[] = [
+  { shape: "triangle", label: "Triangle", icon: Triangle },
   { shape: "service", label: "Service", icon: Server },
   { shape: "database", label: "Database", icon: Database },
   { shape: "cloud", label: "Cloud", icon: Cloud },
@@ -148,7 +156,26 @@ export const DiagramToolbar = memo(function DiagramToolbar({
   return (
     <div className="diagram-toolbar-anchor">
       {activeTool === "pencil" && (
-        <div className="diagram-pencil-popover" role="group" aria-label="Freehand stroke options">
+        <div className="diagram-pencil-popover" role="group" aria-label="Pen mode and stroke options">
+          <div className="diagram-segmented" role="group" aria-label="Pen mode">
+            <button
+              type="button"
+              aria-pressed={!pencilSettings.smart}
+              onClick={() => onPencilSettingsChange({ ...pencilSettings, smart: false })}
+            >
+              Normal
+            </button>
+            <button
+              type="button"
+              aria-pressed={pencilSettings.smart}
+              onClick={() => onPencilSettingsChange({ ...pencilSettings, smart: true })}
+            >
+              <Sparkles size={12} /> Smart
+            </button>
+          </div>
+          {pencilSettings.smart && (
+            <span className="diagram-popover-hint">Converts shapes & writing after a pause</span>
+          )}
           <div className="diagram-swatch-row">
             {EDGE_COLORS.map((color) => (
               <button

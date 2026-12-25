@@ -3,6 +3,7 @@ import {
   Handle,
   NodeResizer,
   Position,
+  useKeyPress,
   useReactFlow,
   useUpdateNodeInternals,
   type Node,
@@ -22,6 +23,7 @@ import {
 import {
   Fragment,
   memo,
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -35,6 +37,7 @@ import {
   connectionPointCount,
   connectionPointsFor,
   defaultNodeDimensions,
+  smoothStrokeSvgPath,
   type ConnectionSide
 } from "./geometry";
 
@@ -66,6 +69,54 @@ const SIDE_TO_POSITION: Record<ConnectionSide, Position> = {
   bottom: Position.Bottom,
   left: Position.Left
 };
+
+const ShapeResizer = memo(function ShapeResizer({
+  nodeId,
+  shape,
+  onResizeCommit
+}: {
+  nodeId: string;
+  shape: ShapeKind;
+  onResizeCommit?: (id: string, x: number, y: number, width: number, height: number) => void;
+}) {
+  const shiftPressed = useKeyPress("Shift");
+  const isResizingRef = useRef(false);
+  const [appliedShift, setAppliedShift] = useState(shiftPressed);
+  const commitRef = useRef(onResizeCommit);
+  commitRef.current = onResizeCommit;
+
+  useEffect(() => {
+    // Wait until an active drag ends before toggling keepAspectRatio so ResizeControl does not destroy d3-drag mid-gesture.
+    if (!isResizingRef.current) {
+      setAppliedShift(shiftPressed);
+    }
+  }, [shiftPressed]);
+
+  const handleResizeStart = useCallback(() => {
+    isResizingRef.current = true;
+  }, []);
+
+  const handleResizeEnd = useCallback(
+    (_event: unknown, params: { x: number; y: number; width: number; height: number }) => {
+      isResizingRef.current = false;
+      commitRef.current?.(nodeId, params.x, params.y, params.width, params.height);
+    },
+    [nodeId]
+  );
+
+  return (
+    <NodeResizer
+      isVisible
+      minWidth={shape === "text" ? 48 : 56}
+      minHeight={shape === "text" ? 28 : 36}
+      keepAspectRatio={shape === "diamond" || appliedShift}
+      lineClassName="diagram-resizer-line nokey"
+      handleClassName="diagram-resizer-handle nokey"
+      onResizeStart={handleResizeStart}
+      onResizeEnd={handleResizeEnd}
+    />
+  );
+});
 
 function iconForShape(shape?: ShapeKind) {
   switch (shape) {
@@ -103,19 +154,33 @@ function InlineLabelEditor({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const cancelledRef = useRef(false);
 
+  const syncHeight = (el: HTMLTextAreaElement | null) => {
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  };
+
   useEffect(() => {
     cancelledRef.current = false;
-    inputRef.current?.focus();
-    inputRef.current?.select();
+    const el = inputRef.current;
+    if (el) {
+      syncHeight(el);
+      el.focus();
+      el.select();
+    }
   }, []);
 
   return (
     <textarea
       ref={inputRef}
+      rows={1}
       className="diagram-inline-input nodrag nopan nowheel"
       aria-label="Edit shape label"
       value={draft}
-      onChange={(e) => setDraft(e.target.value)}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        syncHeight(e.currentTarget);
+      }}
       onPointerDown={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
@@ -187,6 +252,8 @@ export const ShapeNode = memo(function ShapeNode({
   id,
   data,
   selected,
+  width: propWidth,
+  height: propHeight,
   positionAbsoluteX,
   positionAbsoluteY
 }: NodeProps<ShapeFlowNode>) {
@@ -195,8 +262,8 @@ export const ShapeNode = memo(function ShapeNode({
   const shape = data.shape ?? "rectangle";
   const count = connectionPointCount(data.handles);
   const defaults = defaultNodeDimensions(shape);
-  const width = data.width ?? defaults.width;
-  const height = data.height ?? defaults.height;
+  const width = propWidth ?? data.width ?? defaults.width;
+  const height = propHeight ?? data.height ?? defaults.height;
   const editable = Boolean(data.editable);
   const editing = Boolean(data.editing);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -345,26 +412,16 @@ export const ShapeNode = memo(function ShapeNode({
   return (
     <div
       className={`diagram-node-shell shape-${shape} ${selected ? "is-selected" : ""} ${
-        data.isConnectionTarget ? "is-target-highlight" : ""
-      }`}
+        editing ? "is-editing" : ""
+      } ${data.isConnectionTarget ? "is-target-highlight" : ""}`}
       onDoubleClick={(e) => {
         if (!editable || shape === "freehand" || shape === "line") return;
         e.stopPropagation();
         data.onStartEdit?.(id);
       }}
     >
-      {editable && shape !== "line" && (
-        <NodeResizer
-          isVisible={selected && !editing}
-          minWidth={shape === "text" ? 48 : 56}
-          minHeight={shape === "text" ? 28 : 36}
-          keepAspectRatio={shape === "diamond"}
-          lineClassName="diagram-resizer-line"
-          handleClassName="diagram-resizer-handle"
-          onResizeEnd={(_event, params) => {
-            data.onResizeCommit?.(id, params.x, params.y, params.width, params.height);
-          }}
-        />
+      {editable && selected && !editing && shape !== "line" && shape !== "freehand" && (
+        <ShapeResizer nodeId={id} shape={shape} onResizeCommit={data.onResizeCommit} />
       )}
 
       {shape === "diamond" && (
@@ -387,20 +444,41 @@ export const ShapeNode = memo(function ShapeNode({
         </svg>
       )}
 
+      {shape === "triangle" && (
+        <svg
+          className="diagram-shape-svg"
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          aria-hidden="true"
+        >
+          <polygon
+            points="50,2 98,98 2,98"
+            fill={fill}
+            fillOpacity={data.opacity ?? 1}
+            stroke={border}
+            strokeWidth={Math.max(1, borderWidth * 1.6)}
+            strokeDasharray={borderStyle === "dashed" ? "6 4" : undefined}
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        </svg>
+      )}
+
       {shape === "freehand" && data.points && (
         <svg
           className="diagram-freehand-svg"
-          viewBox={`0 0 ${width} ${height}`}
+          viewBox={`0 0 ${data.width ?? width} ${data.height ?? height}`}
           preserveAspectRatio="none"
           aria-label="Freehand stroke"
         >
-          <polyline
-            points={data.points.map((point) => `${point.x},${point.y}`).join(" ")}
+          <path
+            d={smoothStrokeSvgPath(data.points)}
             fill="none"
             stroke={border}
             strokeWidth={Math.max(1.5, borderWidth)}
             strokeLinecap="round"
             strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
             strokeDasharray={
               data.freehandStyle === "dashed"
                 ? "7 5"
@@ -472,12 +550,14 @@ export const ShapeNode = memo(function ShapeNode({
         <div
           className={`diagram-shape-body shape-${shape}`}
           style={{
-            background: shape === "diamond" ? "transparent" : fill,
-            borderColor: shape === "diamond" || shape === "text" ? "transparent" : border,
-            borderWidth: shape === "diamond" || shape === "text" ? 0 : borderWidth,
+            background: shape === "diamond" || shape === "triangle" ? "transparent" : fill,
+            borderColor:
+              shape === "diamond" || shape === "triangle" || shape === "text" ? "transparent" : border,
+            borderWidth: shape === "diamond" || shape === "triangle" || shape === "text" ? 0 : borderWidth,
             borderStyle,
             borderRadius: radius,
-            opacity: shape === "diamond" ? 1 : (data.opacity ?? 1),
+            opacity: shape === "diamond" || shape === "triangle" ? 1 : (data.opacity ?? 1),
+            paddingTop: shape === "triangle" ? "26%" : undefined,
             color: textColor,
             fontSize: `${fontSize}px`,
             fontWeight,
@@ -548,7 +628,7 @@ export const ShapeNode = memo(function ShapeNode({
                   onCancel={() => data.onCancelEdit?.()}
                 />
               ) : (
-                <span className="diagram-shape-text">
+                <span className={`diagram-shape-text ${data.handwriting ? "is-handwriting" : ""}`}>
                   {data.label || (shape === "text" && editable ? "Double-click to type" : "")}
                 </span>
               )}

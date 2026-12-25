@@ -57,6 +57,8 @@ export function defaultNodeDimensions(shape: ShapeKind = "rectangle"): {
       return { width: 500, height: 340 };
     case "diamond":
       return { width: 210, height: 210 };
+    case "triangle":
+      return { width: 200, height: 176 };
     case "ellipse":
       return { width: 240, height: 130 };
     case "text":
@@ -98,6 +100,8 @@ export function defaultNodeLabel(shape: ShapeKind = "rectangle"): string {
       return "Auth";
     case "diamond":
       return "Decision";
+    case "triangle":
+      return "Triangle";
     default:
       return "Component";
   }
@@ -200,11 +204,40 @@ function diamondConnectionPoints(count: ConnectionPointCount): ConnectionPoint[]
   });
 }
 
+function triangleConnectionPoints(count: ConnectionPointCount): ConnectionPoint[] {
+  if (count === 4) {
+    return [
+      { id: "top", side: "top", x: 50, y: 2 },
+      { id: "right", side: "right", x: 75, y: 50 },
+      { id: "bottom", side: "bottom", x: 50, y: 98 },
+      { id: "left", side: "left", x: 25, y: 50 }
+    ];
+  }
+  const verts = [
+    { x: 50, y: 2 },
+    { x: 98, y: 98 },
+    { x: 2, y: 98 }
+  ];
+  return Array.from({ length: count }, (_, index) => {
+    const t3 = (index / count) * 3;
+    const seg = Math.min(2, Math.floor(t3));
+    const ratio = t3 - seg;
+    const a = verts[seg]!;
+    const b = verts[(seg + 1) % 3]!;
+    const x = a.x + (b.x - a.x) * ratio;
+    const y = a.y + (b.y - a.y) * ratio;
+    const side: ConnectionSide = seg === 0 ? (ratio < 0.2 ? "top" : "right") : seg === 1 ? "bottom" : ratio > 0.8 ? "top" : "left";
+    const cardinal = index === 0 ? "top" : "";
+    return { id: cardinal || `t${index}`, side, x, y };
+  });
+}
+
 export function connectionPointsFor(kind: ShapeKind = "rectangle", value?: number): ConnectionPoint[] {
   if (kind === "line" || kind === "freehand") return [];
   const count = connectionPointCount(value);
   if (kind === "ellipse") return ellipseConnectionPoints(count);
   if (kind === "diamond") return diamondConnectionPoints(count);
+  if (kind === "triangle") return triangleConnectionPoints(count);
   return rectangleConnectionPoints(count);
 }
 
@@ -705,5 +738,29 @@ export function computeSmartSnap(
     y: bestDy <= threshold ? snappedY : moving.y,
     guides
   };
+}
+
+export function smoothStrokeSvgPath(points: ReadonlyArray<{ x: number; y: number }>): string {
+  if (points.length === 0) return "";
+  const fmt = (n: number) => Math.round(n * 10) / 10;
+  const p0 = points[0]!;
+  if (points.length === 1) {
+    return `M ${fmt(p0.x)} ${fmt(p0.y)} L ${fmt(p0.x + 0.1)} ${fmt(p0.y + 0.1)}`;
+  }
+  if (points.length === 2) {
+    const p1 = points[1]!;
+    return `M ${fmt(p0.x)} ${fmt(p0.y)} L ${fmt(p1.x)} ${fmt(p1.y)}`;
+  }
+  let d = `M ${fmt(p0.x)} ${fmt(p0.y)}`;
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const cur = points[i]!;
+    const next = points[i + 1]!;
+    const midX = (cur.x + next.x) * 0.5;
+    const midY = (cur.y + next.y) * 0.5;
+    d += ` Q ${fmt(cur.x)} ${fmt(cur.y)} ${fmt(midX)} ${fmt(midY)}`;
+  }
+  const last = points[points.length - 1]!;
+  d += ` L ${fmt(last.x)} ${fmt(last.y)}`;
+  return d;
 }
 

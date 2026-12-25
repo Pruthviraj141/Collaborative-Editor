@@ -31,8 +31,11 @@ import {
   Maximize2,
   Minimize2,
   Minus,
+  Moon,
   Plus,
   Redo2,
+  Sparkles,
+  Sun,
   Undo2,
   Workflow,
   X
@@ -87,9 +90,18 @@ import {
   pickNearestHandle,
   remapEdgeHandlesForNode,
   separateParallelEdge,
+  smoothStrokeSvgPath,
   type SnapGuide
 } from "./geometry";
+import {
+  recognizeSmartPenStrokes,
+  terminateSmartPenWorker,
+  warmSmartPenRecognizer,
+  type SmartStroke
+} from "./smartPen";
 import { appendGraph, useDiagramTitle, useGraph } from "./model";
+
+const DIAGRAM_THEME_STORAGE_KEY = "writerflow:diagram-theme";
 
 const TemplateModal = lazy(() => import("./TemplateModal"));
 
@@ -269,11 +281,36 @@ function DiagramWorkspace({
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [diagramTheme, setDiagramTheme] = useState<"light" | "dark">(() => {
+    try {
+      const saved = localStorage.getItem(DIAGRAM_THEME_STORAGE_KEY);
+      if (saved === "light" || saved === "dark") return saved;
+    } catch {
+      // Ignore storage access errors
+    }
+    return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+  });
+  const toggleDiagramTheme = useCallback(() => {
+    setDiagramTheme((prev) => {
+      const next = prev === "dark" ? "light" : "dark";
+      try {
+        localStorage.setItem(DIAGRAM_THEME_STORAGE_KEY, next);
+      } catch {
+        // Ignore storage access errors
+      }
+      return next;
+    });
+  }, []);
   const [pencilSettings, setPencilSettings] = useState<PencilSettings>({
     color: "#176451",
     thickness: 2.5,
-    style: "solid"
+    style: "solid",
+    smart: false
   });
+  const smartTimerRef = useRef<number | null>(null);
+  const pendingSmartStrokesRef = useRef<SmartStroke[]>([]);
+  const diagramThemeRef = useRef(diagramTheme);
+  diagramThemeRef.current = diagramTheme;
   const [previewGesture, setPreviewGesture] = useState<DrawingGesture | null>(null);
   const [hoverTargetNodeId, setHoverTargetNodeId] = useState<string | null>(null);
   const [guides, setGuides] = useState<SnapGuide[]>([]);
@@ -299,6 +336,93 @@ function DiagramWorkspace({
     },
     [doc, editable]
   );
+
+  const flushSmartPenQueue = useCallback(async () => {
+    if (smartTimerRef.current !== null) {
+      window.clearTimeout(smartTimerRef.current);
+      smartTimerRef.current = null;
+    }
+    const batch = pendingSmartStrokesRef.current.splice(0);
+    if (!batch.length || !editable) return;
+    const actions = await recognizeSmartPenStrokes(batch);
+    if (!actions.length) return;
+    tx(() => {
+      const maps = diagram(doc, id);
+      const maxLayer = [...maps.nodes.values()].reduce((m, entry) => {
+        const layer = entry instanceof Map ? Number(entry.get("layer") ?? 0) : 0;
+        return Math.max(m, Number.isFinite(layer) ? layer : 0);
+      }, 0);
+      let layerOffset = 1;
+      for (const action of actions) {
+        if (!action.strokeIds.every((sid) => maps.nodes.has(sid))) continue;
+        for (const sid of action.strokeIds) {
+          maps.nodes.delete(sid);
+        }
+        const convertedId = randomId();
+        if (action.type === "text") {
+          const isDefaultInk = action.color === "#176451" && diagramThemeRef.current === "dark";
+          setNode(doc, id, convertedId, {
+            shape: "text",
+            label: action.label,
+            handwriting: true,
+            x: action.x,
+            y: action.y,
+            width: Math.min(2400, Math.max(48, action.width)),
+            height: Math.min(2400, Math.max(28, action.height)),
+            fontSize: action.fontSize,
+            fontWeight: 500,
+            align: "left",
+            ...(isDefaultInk ? {} : { textColor: action.color }),
+            layer: maxLayer + layerOffset
+          });
+        } else if (action.shape.kind === "line") {
+          setNode(doc, id, convertedId, {
+            shape: "line",
+            label: "",
+            x: action.shape.x,
+            y: action.shape.y,
+            width: Math.min(2400, Math.max(24, action.shape.width)),
+            height: action.shape.height,
+            lineAngle: action.shape.angle,
+            lineArrow: "none",
+            border: action.color,
+            borderWidth: Math.max(1.5, Math.min(12, action.thickness)),
+            layer: maxLayer + layerOffset
+          });
+        } else {
+          setNode(doc, id, convertedId, {
+            shape: action.shape.kind,
+            label: "",
+            x: action.shape.x,
+            y: action.shape.y,
+            width: Math.min(2400, Math.max(32, action.shape.width)),
+            height: Math.min(2400, Math.max(32, action.shape.height)),
+            border: action.color,
+            borderWidth: Math.max(1.5, Math.min(12, action.thickness)),
+            layer: maxLayer + layerOffset
+          });
+        }
+        layerOffset += 1;
+      }
+    });
+  }, [doc, editable, id, tx]);
+
+  useEffect(() => {
+    if (pencilSettings.smart) warmSmartPenRecognizer();
+  }, [pencilSettings.smart]);
+
+  useEffect(() => {
+    if (tool !== "pencil" && pendingSmartStrokesRef.current.length > 0) {
+      void flushSmartPenQueue();
+    }
+  }, [flushSmartPenQueue, tool]);
+
+  useEffect(() => {
+    return () => {
+      if (smartTimerRef.current !== null) window.clearTimeout(smartTimerRef.current);
+      terminateSmartPenWorker();
+    };
+  }, []);
 
   useEffect(() => {
     const maps = diagram(doc, id);
@@ -535,6 +659,9 @@ function DiagramWorkspace({
         border?: string;
         borderWidth?: number;
         freehandStyle?: "solid" | "dashed" | "dotted";
+        handwriting?: boolean;
+        textColor?: string;
+        fontSize?: number;
         brandIcon?: string;
         label?: string;
       }
@@ -545,13 +672,13 @@ function DiagramWorkspace({
         return null;
       }
       const defaults = defaultNodeDimensions(shape);
-      const width = Math.round(opts?.width ?? defaults.width);
-      const height = Math.round(opts?.height ?? defaults.height);
+      const width = Math.max(4, Math.round(opts?.width ?? defaults.width));
+      const height = Math.max(4, Math.round(opts?.height ?? defaults.height));
       const newId = randomId();
       const maxLayer = value.nodes.reduce((m, n) => Math.max(m, n.layer ?? 0), 0);
       const fields: Record<string, unknown> = {
         label: opts?.label ?? defaultNodeLabel(shape),
-        fontSize: DEFAULT_DIAGRAM_FONT_SIZE,
+        fontSize: opts?.fontSize ?? DEFAULT_DIAGRAM_FONT_SIZE,
         shape,
         x: Math.round(pos.x),
         y: Math.round(pos.y),
@@ -566,9 +693,11 @@ function DiagramWorkspace({
       if (opts?.border !== undefined) fields.border = opts.border;
       if (opts?.borderWidth !== undefined) fields.borderWidth = opts.borderWidth;
       if (opts?.freehandStyle !== undefined) fields.freehandStyle = opts.freehandStyle;
+      if (opts?.handwriting !== undefined) fields.handwriting = opts.handwriting;
+      if (opts?.textColor !== undefined) fields.textColor = opts.textColor;
 
       tx(() => setNode(doc, id, newId, fields));
-      selectSingleNode(newId);
+      if (shape !== "freehand") selectSingleNode(newId);
       return newId;
     },
     [doc, editable, id, selectSingleNode, tx, value.nodes]
@@ -858,6 +987,14 @@ function DiagramWorkspace({
     const rawFlow = reactFlow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
     const flowPt = tool === "pencil" ? rawFlow : snapFlow(rawFlow);
     const screenPt = { x: e.clientX - stageBounds.left, y: e.clientY - stageBounds.top };
+    if (tool === "pencil") {
+      if (smartTimerRef.current !== null) {
+        window.clearTimeout(smartTimerRef.current);
+        smartTimerRef.current = null;
+      }
+      setSelectedNodeIds([]);
+      setSelectedEdgeId(null);
+    }
     const sourceNode =
       tool === "arrow" ? findConnectableNodeAtPoint(value.nodes, rawFlow) : undefined;
 
@@ -943,14 +1080,22 @@ function DiagramWorkspace({
     );
 
     if (gesture.tool === "pencil") {
-      const pts = gesture.flowPoints ?? [gesture.flowStart];
-      if (pts.length >= 2 && value.nodes.length < 150) {
+      const rawPts = gesture.flowPoints ?? [gesture.flowStart];
+      if (rawPts.length >= 2 && value.nodes.length < 150) {
+        const pts =
+          rawPts.length <= 350
+            ? rawPts
+            : Array.from(
+                { length: 350 },
+                (_, i) => rawPts[Math.min(rawPts.length - 1, Math.round((i * (rawPts.length - 1)) / 349))]!
+              );
         const minX = Math.min(...pts.map((p) => p.x)) - 6;
         const minY = Math.min(...pts.map((p) => p.y)) - 6;
-        const width = Math.max(24, Math.max(...pts.map((p) => p.x)) - minX + 6);
-        const height = Math.max(24, Math.max(...pts.map((p) => p.y)) - minY + 6);
+        const width = Math.max(16, Math.max(...pts.map((p) => p.x)) - minX + 6);
+        const height = Math.max(16, Math.max(...pts.map((p) => p.y)) - minY + 6);
         if (width <= 2400 && height <= 2400) {
-          createShape(
+          const relPoints = pts.map((p) => ({ x: p.x - minX, y: p.y - minY }));
+          const createdId = createShape(
             "freehand",
             { x: minX, y: minY },
             {
@@ -959,9 +1104,23 @@ function DiagramWorkspace({
               border: pencilSettings.color,
               borderWidth: pencilSettings.thickness,
               freehandStyle: pencilSettings.style,
-              points: pts.slice(0, 350).map((p) => ({ x: p.x - minX, y: p.y - minY }))
+              points: relPoints
             }
           );
+          if (createdId && pencilSettings.smart) {
+            pendingSmartStrokesRef.current.push({
+              id: createdId,
+              x: Math.round(minX),
+              y: Math.round(minY),
+              width: Math.round(width),
+              height: Math.round(height),
+              color: pencilSettings.color,
+              thickness: pencilSettings.thickness,
+              points: relPoints
+            });
+            if (smartTimerRef.current !== null) window.clearTimeout(smartTimerRef.current);
+            smartTimerRef.current = window.setTimeout(() => void flushSmartPenQueue(), 750);
+          }
         }
       }
       return;
@@ -1143,7 +1302,10 @@ function DiagramWorkspace({
 
   const snapBounds = useMemo(() => value.nodes.map((node) => ({ id: node.id, ...nodeBounds(node) })), [value.nodes]);
   const applyFrameNodeChanges = useFrameNodeChanges((changes: NodeChange<ShapeFlowNode>[]) => {
-    const moves = changes.filter((change) => change.type === "position" && change.position);
+    const isResizing = changes.some((c) => c.type === "dimensions");
+    const moves = !isResizing
+      ? changes.filter((change) => change.type === "position" && change.dragging && change.position)
+      : [];
     const move = moves[0];
     if (editable && snap && moves.length === 1 && move.type === "position" && move.position) {
       const box = snapBounds.find((node) => node.id === move.id);
@@ -1189,6 +1351,7 @@ function DiagramWorkspace({
     <div
       ref={workspaceRef}
       className="diagram-workspace"
+      data-diagram-theme={diagramTheme}
       role="dialog"
       aria-label="Diagram workspace"
       tabIndex={-1}
@@ -1228,6 +1391,9 @@ function DiagramWorkspace({
         const key = e.key.toLowerCase();
 
         if (!mod && !e.altKey) {
+          if (e.key === "Shift" && (selectedNodeIds.length > 0 || selectedEdgeId)) {
+            return;
+          }
           const shortcutTool = TOOL_SHORTCUTS.get(
             e.key === "Shift" ? "shift" : e.shiftKey ? `shift+${key}` : key
           );
@@ -1485,6 +1651,15 @@ function DiagramWorkspace({
 
           <button
             type="button"
+            aria-label={diagramTheme === "dark" ? "Switch canvas to light theme" : "Switch canvas to dark theme"}
+            title={diagramTheme === "dark" ? "Light canvas" : "Dark canvas"}
+            onClick={toggleDiagramTheme}
+          >
+            {diagramTheme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
+          </button>
+
+          <button
+            type="button"
             aria-pressed={layersOpen}
             aria-label="Toggle layers panel"
             onClick={() => setLayersOpen((v) => !v)}
@@ -1521,6 +1696,8 @@ function DiagramWorkspace({
             flowInstance.current = instance;
           }}
           panOnDrag={tool === "hand" || spacePanning || !editable ? true : [1, 2]}
+          selectionKeyCode={null}
+          multiSelectionKeyCode={["Shift", "Control", "Meta"]}
           selectionOnDrag={editable && tool === "select" && !spacePanning}
           panOnScroll
           panOnScrollSpeed={CANVAS_SCROLL_SPEED}
@@ -1539,8 +1716,7 @@ function DiagramWorkspace({
           nodesConnectable={editable}
           elementsSelectable={tool === "select" || tool === "hand"}
           deleteKeyCode={editable && !editingNodeId ? ["Backspace", "Delete"] : null}
-          snapToGrid={snap}
-          snapGrid={[12, 12]}
+          snapToGrid={false}
           connectionMode={ConnectionMode.Loose}
           connectionRadius={24}
           reconnectRadius={20}
@@ -1747,18 +1923,48 @@ function DiagramWorkspace({
           </div>
         )}
 
+        {/* Compact pen mode toggle while Pencil is active */}
+        {editable && tool === "pencil" && (
+          <div className="diagram-pen-mode-pill" role="group" aria-label="Pen recognition mode">
+            <button
+              type="button"
+              aria-pressed={!pencilSettings.smart}
+              onClick={() => {
+                if (pendingSmartStrokesRef.current.length > 0) void flushSmartPenQueue();
+                setPencilSettings((prev) => ({ ...prev, smart: false }));
+              }}
+            >
+              Normal Pen
+            </button>
+            <button
+              type="button"
+              aria-pressed={pencilSettings.smart}
+              onClick={() => setPencilSettings((prev) => ({ ...prev, smart: true }))}
+            >
+              <Sparkles size={13} /> Smart Pen
+            </button>
+          </div>
+        )}
+
         {/* Live shape/arrow/pencil drag preview */}
         {previewGesture && (
           <div className="diagram-draw-preview-layer" aria-hidden="true">
             {previewGesture.tool === "pencil" && previewGesture.screenPoints ? (
               <svg width="100%" height="100%">
-                <polyline
-                  points={previewGesture.screenPoints.map((p) => `${p.x},${p.y}`).join(" ")}
+                <path
+                  d={smoothStrokeSvgPath(previewGesture.screenPoints)}
                   fill="none"
                   stroke={diagramPaint("stroke", pencilSettings.color)}
                   strokeWidth={pencilSettings.thickness}
                   strokeLinecap="round"
                   strokeLinejoin="round"
+                  strokeDasharray={
+                    pencilSettings.style === "dashed"
+                      ? "7 5"
+                      : pencilSettings.style === "dotted"
+                        ? "2 5"
+                        : undefined
+                  }
                 />
               </svg>
             ) : previewGesture.tool === "arrow" || previewGesture.tool === "line" ? (

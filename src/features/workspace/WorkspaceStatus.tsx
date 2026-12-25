@@ -1,10 +1,9 @@
 import type { ReactNode } from "react";
-import { PencilLine } from "lucide-react";
 
 export function BrandMark() {
   return (
     <span className="brand-mark" aria-hidden="true">
-      <PencilLine size={17} />
+      <img src="/writerflow-logo.gif" alt="" className="brand-mark-gif" />
     </span>
   );
 }

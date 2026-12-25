@@ -5,7 +5,13 @@ import { DEFAULT_DIAGRAM_SWATCH } from "../../../shared/diagramColors";
 import { getCachedBrandIcon, loadIconCatalog } from "./BrandIcon";
 import { diagramPaint } from "./diagramPaint";
 import type { ArchitectureIcon } from "./iconCatalog";
-import { buildEdgeGeometry, computeHandleAnchor, nodeBounds, pickBestHandlePair } from "./geometry";
+import {
+  buildEdgeGeometry,
+  computeHandleAnchor,
+  nodeBounds,
+  pickBestHandlePair,
+  smoothStrokeSvgPath
+} from "./geometry";
 
 export function bounds(nodes: GraphNode[]) {
   if (!nodes.length) return { left: -24, top: -24, width: 240, height: 120 };
@@ -130,7 +136,12 @@ function Preview({
               ? w - 12
               : w / 2 + iconOffset;
         const anchor = node.align === "left" ? "start" : node.align === "right" ? "end" : "middle";
-        const baseTextY = node.shape === "frame" ? 24 : h / 2 - ((lines.length - 1) * fontSize * 1.25) / 2;
+        const baseTextY =
+          node.shape === "frame"
+            ? 24
+            : node.shape === "triangle"
+              ? h * 0.65 - ((lines.length - 1) * fontSize * 1.25) / 2
+              : h / 2 - ((lines.length - 1) * fontSize * 1.25) / 2;
 
         return (
           <g
@@ -139,8 +150,8 @@ function Preview({
             opacity={node.opacity ?? 1}
           >
             {node.shape === "freehand" && node.points ? (
-              <polyline
-                points={node.points.map((point) => `${point.x},${point.y}`).join(" ")}
+              <path
+                d={smoothStrokeSvgPath(node.points)}
                 fill="none"
                 stroke={strokeColor}
                 strokeWidth={Math.max(1.5, strokeW)}
@@ -168,6 +179,14 @@ function Preview({
             ) : node.shape === "diamond" ? (
               <polygon
                 points={`${w / 2},0 ${w},${h / 2} ${w / 2},${h} 0,${h / 2}`}
+                fill={fill}
+                stroke={strokeColor}
+                strokeWidth={strokeW}
+                strokeDasharray={dashArray}
+              />
+            ) : node.shape === "triangle" ? (
+              <polygon
+                points={`${w / 2},1 ${w - 1},${h - 1} 1,${h - 1}`}
                 fill={fill}
                 stroke={strokeColor}
                 strokeWidth={strokeW}
@@ -238,7 +257,11 @@ function Preview({
                 dominantBaseline="middle"
                 fontSize={fontSize}
                 fontWeight={node.fontWeight ?? 600}
-                fontFamily="system-ui, sans-serif"
+                fontFamily={
+                  node.handwriting
+                    ? "'Segoe Print', 'Bradley Hand', 'Chalkboard SE', cursive, sans-serif"
+                    : "system-ui, sans-serif"
+                }
               >
                 {lines.map((line, i) => (
                   <tspan

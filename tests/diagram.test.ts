@@ -15,8 +15,15 @@ import {
   findConnectableNodeAtPoint,
   remapEdgeHandlesForNode,
   separateParallelEdge,
-  SHAPE_SWATCHES
+  SHAPE_SWATCHES,
+  smoothStrokeSvgPath
 } from "../src/features/diagrams/geometry";
+import {
+  classifyGeometricShape,
+  clusterHandwritingStrokes,
+  rasterizeClusterTo28x28,
+  type SmartStroke
+} from "../src/features/diagrams/smartPenGeometry";
 
 test("Sky is the diagram default and generated frames use it", () => {
   expect(SHAPE_SWATCHES[1]).toEqual(DEFAULT_DIAGRAM_SWATCH);
@@ -251,4 +258,115 @@ test("normalizeAiGraph repairs real LLM synonyms, nulls, bad IDs, icons, and dan
   expect(repaired.nodes[1]!.shape).toBe("diamond");
   expect(repaired.nodes[2]).toMatchObject({ shape: "database", brandIcon: "postgresql" });
   expect(repaired.edges).toHaveLength(2);
+});
+
+test("smooth freehand path, triangle geometry and Smart Pen classification", () => {
+  const path = smoothStrokeSvgPath([
+    { x: 0, y: 0 },
+    { x: 10, y: 12 },
+    { x: 24, y: 6 },
+    { x: 40, y: 10 }
+  ]);
+  expect(path).toContain("M 0 0");
+  expect(path).toContain(" Q ");
+  expect(connectionPointsFor("triangle")).toHaveLength(4);
+  expect(() =>
+    graph.parse({
+      nodes: [
+        { id: "tri", label: "Warning", shape: "triangle", x: 10, y: 20, width: 120, height: 100 },
+        { id: "hw", label: "Hello", shape: "text", handwriting: true, x: 180, y: 20 }
+      ],
+      edges: []
+    })
+  ).not.toThrow();
+
+  const makeStroke = (id: string, pts: Array<{ x: number; y: number }>): SmartStroke => {
+    const minX = Math.min(...pts.map((p) => p.x));
+    const minY = Math.min(...pts.map((p) => p.y));
+    const maxX = Math.max(...pts.map((p) => p.x));
+    const maxY = Math.max(...pts.map((p) => p.y));
+    return {
+      id,
+      x: minX,
+      y: minY,
+      width: Math.max(4, maxX - minX),
+      height: Math.max(4, maxY - minY),
+      color: "#176451",
+      thickness: 2.5,
+      points: pts.map((p) => ({ x: p.x - minX, y: p.y - minY }))
+    };
+  };
+
+  // Triangle
+  const triStroke = makeStroke("s-tri", [
+    { x: 100, y: 20 },
+    { x: 145, y: 80 },
+    { x: 180, y: 130 },
+    { x: 95, y: 132 },
+    { x: 22, y: 130 },
+    { x: 60, y: 72 },
+    { x: 101, y: 22 }
+  ]);
+  expect(classifyGeometricShape(triStroke, [triStroke])?.kind).toBe("triangle");
+
+  // Rectangle
+  const rectStroke = makeStroke("s-rect", [
+    { x: 20, y: 20 },
+    { x: 120, y: 21 },
+    { x: 180, y: 20 },
+    { x: 179, y: 110 },
+    { x: 90, y: 112 },
+    { x: 21, y: 110 },
+    { x: 20, y: 22 }
+  ]);
+  expect(classifyGeometricShape(rectStroke, [rectStroke])?.kind).toBe("rectangle");
+
+  // Large solo circle -> ellipse; small handwritten 'O' or inline 'O' -> handwriting (null)
+  const circlePts = (cx: number, cy: number, r: number) =>
+    Array.from({ length: 28 }, (_, i) => {
+      const a = (i / 27) * Math.PI * 2;
+      return { x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r };
+    });
+  const bigCircle = makeStroke("s-big-o", circlePts(200, 200, 56));
+  const smallHandO = makeStroke("s-small-o", circlePts(200, 200, 22));
+  const neighborI = makeStroke("s-neighbor", [
+    { x: 250, y: 180 },
+    { x: 250, y: 222 }
+  ]);
+  expect(classifyGeometricShape(bigCircle, [bigCircle])?.kind).toBe("ellipse");
+  expect(classifyGeometricShape(smallHandO, [smallHandO])).toBeNull();
+  expect(classifyGeometricShape(bigCircle, [bigCircle, neighborI])).toBeNull();
+
+  // Straight solo line vs crossbar near letter
+  const longLine = makeStroke("s-line", [
+    { x: 10, y: 50 },
+    { x: 80, y: 51 },
+    { x: 160, y: 50 }
+  ]);
+  expect(classifyGeometricShape(longLine, [longLine])?.kind).toBe("line");
+
+  // Multi-stroke letter H clustering + word gap + 28x28 rasterization
+  const hLeft = makeStroke("h1", [
+    { x: 10, y: 10 },
+    { x: 10, y: 60 }
+  ]);
+  const hRight = makeStroke("h2", [
+    { x: 34, y: 10 },
+    { x: 34, y: 60 }
+  ]);
+  const hBar = makeStroke("h3", [
+    { x: 10, y: 35 },
+    { x: 34, y: 35 }
+  ]);
+  const iNext = makeStroke("i1", [
+    { x: 52, y: 12 },
+    { x: 52, y: 60 }
+  ]);
+  const groups = clusterHandwritingStrokes([hLeft, hRight, hBar, iNext]);
+  expect(groups).toHaveLength(1);
+  expect(groups[0]!.clusters).toHaveLength(2);
+  expect(groups[0]!.clusters[0]!.strokeIds).toHaveLength(3);
+  const vec = rasterizeClusterTo28x28(groups[0]!.clusters[0]!);
+  expect(vec).toHaveLength(784);
+  expect(Math.max(...vec)).toBeGreaterThan(0.9);
 });

@@ -27,3 +27,20 @@ Start with [AGENTS.md](AGENTS.md), [progress](docs/progress.md) and the [documen
 ## Recovery
 
 This rebuild lives on local branch `rebuild/writerflow-v2` in a separate worktree. Original committed source remains at `d7e15b1c9c676b2ccfba0824b86d6e2f7b61b106`; original checkout `/mnt/projects/writerflow/Collaborative-Editor` retains its uncommitted README. Legacy migrations remain untouched. Hosted verification used isolated fixtures. The old EC2 deployment workflow is removed from this rebuild. [Legacy audit](docs/legacy-audit.md) and [migration plan](docs/migration-plan.md) document content preservation.
+
+## Production deployment & rollback
+
+Redeploy the single Cloudflare Worker (`writerflow`) with static assets and Durable Objects:
+
+```sh
+pnpm install --frozen-lockfile && pnpm build && pnpm exec wrangler deploy --dry-run && pnpm exec wrangler deploy
+```
+
+To update Worker secrets without printing credentials, pipe a JSON payload to `pnpm exec wrangler secret bulk --name writerflow`.
+
+To roll back to a previous Worker version:
+
+```sh
+pnpm exec wrangler deployments list --name writerflow
+pnpm exec wrangler rollback <VERSION_ID> --name writerflow
+```

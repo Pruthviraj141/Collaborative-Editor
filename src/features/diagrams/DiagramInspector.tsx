@@ -145,7 +145,7 @@ export const DiagramInspector = memo(function DiagramInspector({
     const isImage = shape === "image";
     const showFill = !isText && !isFreehand && !isLine;
     const showBorder = !isText;
-    const showRadius = !isText && !isFreehand && !isLine && shape !== "ellipse" && shape !== "diamond";
+    const showRadius = !isText && !isFreehand && !isLine && shape !== "ellipse" && shape !== "diamond" && shape !== "triangle";
     const showTypography = !isFreehand && !isLine && !isImage;
     const showHandles = !isFreehand && !isLine;
 

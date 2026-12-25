@@ -105,9 +105,9 @@ export default function Auth({
       <section className="auth-story">
         <div className="auth-intro">
           <h1>
-            Write and diagram{" "}
+            Write specs.
             <br />
-            together.
+            Draw systems.
           </h1>
           <p>Keep your notes, architecture diagrams, and team conversations in one workspace.</p>
         </div>

@@ -95,8 +95,9 @@ export default memo(function SmartEdge(props: EdgeProps<ConnectedEdge>) {
     labelPosition: data?.labelPosition ?? 0.5
   });
 
+  const defaultStroke = `light-dark(${DEFAULT_DIAGRAM_SWATCH.border}, var(--diagram-stroke))`;
   const stroke =
-    selected && !data?.stroke ? "var(--accent)" : diagramPaint("stroke", data?.stroke ?? DEFAULT_DIAGRAM_SWATCH.border);
+    selected && !data?.stroke ? "var(--accent)" : data?.stroke ? diagramPaint("stroke", data.stroke) : defaultStroke;
   const strokeWidth = data?.width ?? 2;
   const arrow = data?.arrow ?? "single";
   const editable = Boolean(data?.editable);

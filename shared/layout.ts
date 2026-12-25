@@ -5,6 +5,8 @@ function baseSize(shape?: ShapeKind): { width: number; height: number } {
   switch (shape) {
     case "diamond":
       return { width: 126, height: 112 };
+    case "triangle":
+      return { width: 140, height: 120 };
     case "ellipse":
       return { width: 150, height: 76 };
     case "text":

@@ -14,6 +14,7 @@ export const SHAPE_KINDS = [
   "rounded",
   "ellipse",
   "diamond",
+  "triangle",
   "text",
   "frame",
   "freehand",
@@ -48,8 +49,8 @@ export const graph = z
           group: z.string().max(80).optional(),
           x: coordinate.optional(),
           y: coordinate.optional(),
-          width: z.number().min(16).max(2400).optional(),
-          height: z.number().min(16).max(2400).optional(),
+          width: z.number().min(4).max(2400).optional(),
+          height: z.number().min(4).max(2400).optional(),
           fill: color.optional(),
           border: color.optional(),
           textColor: z
@@ -75,6 +76,7 @@ export const graph = z
             .max(350)
             .optional(),
           freehandStyle: z.enum(["solid", "dashed", "dotted"]).optional(),
+          handwriting: z.boolean().optional(),
           lineAngle: z.number().min(-360).max(360).optional(),
           lineArrow: z.enum(["none", "single", "double"]).optional()
         })
