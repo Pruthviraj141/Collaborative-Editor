@@ -18,7 +18,6 @@ import {
   RectangleHorizontal,
   Search,
   Server,
-  Shapes,
   Sparkles,
   Square,
   Triangle,
@@ -355,7 +354,13 @@ export const DiagramToolbar = memo(function DiagramToolbar({
             aria-expanded={archOpen}
             onClick={() => setArchOpen((v) => !v)}
           >
-            <Shapes size={18} strokeWidth={1.85} />
+            <img
+              src="/arch-shapes-icon.gif"
+              alt=""
+              width={20}
+              height={20}
+              className="diagram-arch-gif"
+            />
           </button>
         </div>
       </div>

@@ -2951,6 +2951,17 @@ h2 {
   display: block;
 }
 
+.diagram-arch-gif {
+  width: 20px;
+  height: 20px;
+  display: block;
+  object-fit: contain;
+}
+
+.diagram-workspace[data-diagram-theme="dark"] .diagram-arch-gif {
+  filter: invert(0.92) brightness(1.08);
+}
+
 .diagram-icon-library {
   width: min(440px, calc(100vw - 24px));
   max-height: min(480px, calc(100dvh - 110px));

@@ -17,10 +17,7 @@ export default function Workspace() {
   const [ready, setReady] = useState(!client);
   const [pathname, setPathname] = useState(location.pathname);
   const [dark, setDark] = useState(
-    () =>
-      localStorage.getItem("writerflow:theme") === "dark" ||
-      (!localStorage.getItem("writerflow:theme") &&
-        matchMedia("(prefers-color-scheme: dark)").matches)
+    () => localStorage.getItem("writerflow:theme") === "dark"
   );
   const [rows, setRows] = useState<DocumentRow[]>([]);
   const [sidebar, setSidebar] = useState(false);
