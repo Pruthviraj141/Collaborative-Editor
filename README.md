@@ -7,7 +7,8 @@ A collaborative writing and engineering diagram workspace with document voice ro
 Use Node 22 LTS (tested 22.23.4) and pinned pnpm 10.32.1. If pnpm is absent, use `npx pnpm@10.32.1` in place of `pnpm`.
 
 ```sh
-cd /mnt/projects/writerflow/writerflow-v2
+git clone https://github.com/Pruthviraj141/Collaborative-Editor.git
+cd Collaborative-Editor
 pnpm install --frozen-lockfile
 pnpm dev
 ```
