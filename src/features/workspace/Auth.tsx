@@ -161,7 +161,7 @@ export default function Auth({
               required
             />
           </label>
-          <button className="primary" disabled={!client || busy}>
+          <button className="primary" disabled={!client || busy} aria-busy={busy}>
             {busy ? (
               "Please wait…"
             ) : (

@@ -35,3 +35,13 @@ export default function WorkspaceStatus({
     </main>
   );
 }
+
+
+export function LoadingLines({ label, count = 3 }: { label: string; count?: number }) {
+  return (
+    <div className="loading-lines" role="status">
+      <span><ProgressMark /> {label}</span>
+      {Array.from({ length: count }, (_, i) => <i key={i} aria-hidden="true" />)}
+    </div>
+  );
+}

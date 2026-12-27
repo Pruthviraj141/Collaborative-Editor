@@ -1,3 +1,5 @@
+import Modal from "../workspace/Modal";
+import { useDropdown } from "../../lib/useDropdown";
 import * as Y from "yjs";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -447,8 +449,9 @@ function WritingRoom({
   const identity = useMemo(() => userIdentityFromSession(session, guestName), [session, guestName]);
 
   const [canvas, setCanvas] = useState<string | null>(null);
-  const [modal, setModal] = useState<"" | "share" | "history" | "ai">("");
+  const [modal, setModal] = useState<"" | "share" | "history" | "ai" | "delete">("");
   const [actionsOpen, setActionsOpen] = useState(false);
+  const actionsMenu = useDropdown(actionsOpen, useCallback(() => setActionsOpen(false), []));
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
   const [voiceActive, setVoiceActive] = useState(false);
@@ -463,6 +466,13 @@ function WritingRoom({
   const [focus, setFocus] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(""), 3500);
+    return () => clearTimeout(timer);
+  }, [feedback]);
   const [slashState, setSlashState] = useState<{
     open: boolean;
     x: number;
@@ -958,10 +968,12 @@ function WritingRoom({
             <Focus size={16} />
           </button>
 
-          <div className="doc-more-wrap">
+          <div className="doc-more-wrap" {...actionsMenu}>
             <button
               type="button"
               aria-label="Document actions"
+              aria-haspopup="menu"
+              title="Document actions"
               aria-expanded={actionsOpen}
               onClick={() => setActionsOpen((v) => !v)}
             >
@@ -977,6 +989,7 @@ function WritingRoom({
                     if (!editor) return;
                     setActionsOpen(false);
                     const title = grant.document.title;
+                    setExporting(true);
                     void runAction(async () => {
                       const { exportWord } = await import("./exportWord");
                       const file = await exportWord({
@@ -986,7 +999,8 @@ function WritingRoom({
                         loadAsset: (assetId) => readDocumentAsset(id, assetId, token.current)
                       });
                       downloadFile(file, exportFilename(title, "docx"));
-                    });
+                      setFeedback("Word document downloaded.");
+                    }).finally(() => setExporting(false));
                   }}
                 >
                   <FileDown size={15} /> Export Word (.docx)
@@ -1063,12 +1077,7 @@ function WritingRoom({
                       disabled={busy}
                       onClick={() => {
                         setActionsOpen(false);
-                        if (window.confirm("Delete this document for everyone?")) {
-                          void runAction(async () => {
-                            await api(`/${id}`, "DELETE");
-                            go("/");
-                          });
-                        }
+                        setModal("delete");
                       }}
                     >
                       <Trash2 size={15} /> Delete document
@@ -1091,7 +1100,11 @@ function WritingRoom({
         </button>
       )}
 
-      {error && (
+      <div aria-live="polite" className="editor-feedback">
+        {(exporting || feedback) && <div className="editor-toast">{exporting ? "Preparing Word document…" : feedback}</div>}
+      </div>
+
+      {error && modal !== "ai" && modal !== "delete" && (
         <div className="notice editor-notice" role="alert">
           <span>{error}</span>
           <button type="button" onClick={() => setError("")} aria-label="Dismiss error">
@@ -1452,84 +1465,61 @@ function WritingRoom({
       )}
 
       {modal === "history" && !isGuest && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Version history"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setModal("");
-          }}
-        >
-          <div className="modal-card history-modal">
-            <div className="modal-head">
-              <h2>Version history</h2>
-              <button type="button" className="icon-btn" onClick={() => setModal("")}>
-                <X size={17} />
-              </button>
-            </div>
-            <History
-              id={id}
-              api={api}
-              token={token.current}
-              editable={editable}
-              owner={grant.role === "owner"}
-              status={status}
-            />
+        <Modal label="Version history" className="history-modal" onClose={() => setModal("")}>
+          <div className="modal-head">
+            <h2>Version history</h2>
+            <button type="button" className="icon-btn" aria-label="Close history" onClick={() => setModal("")}>
+              <X size={17} />
+            </button>
           </div>
-        </div>
+          <History id={id} api={api} token={token.current} editable={editable} owner={grant.role === "owner"} status={status} />
+        </Modal>
+      )}
+
+      {modal === "delete" && grant.role === "owner" && (
+        <Modal label="Delete document" className="confirm-modal" onClose={() => { if (!busy) setModal(""); }}>
+          <h2>Delete this document?</h2>
+          <p>Everyone with access will lose access to this document.</p>
+          {error && <p role="alert">{error}</p>}
+          <div className="modal-actions">
+            <button type="button" autoFocus disabled={busy} onClick={() => setModal("")}>Cancel</button>
+            <button type="button" className="danger" disabled={busy} onClick={() => void runAction(async () => {
+              await api(`/${id}`, "DELETE");
+              go("/");
+            })}>{busy ? "Deleting…" : "Delete document"}</button>
+          </div>
+        </Modal>
       )}
 
       {modal === "ai" && editable && (
-        <div
-          className="modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Generate diagram with AI"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setModal("");
-          }}
-        >
-          <form
-            className="modal-card ai-modal"
-            onSubmit={(event) => {
-              event.preventDefault();
-              const prompt = String(new FormData(event.currentTarget).get("prompt"));
-              void runAction(async () => {
-                insertDiagram(await api<Graph>(`/${id}/ai`, "POST", { prompt }));
-                setModal("");
-              });
-            }}
-          >
+        <Modal label="Generate diagram with AI" className="ai-modal" onClose={() => { if (!busy) setModal(""); }}>
+          <form className="editor-dialog-form" onSubmit={(event) => {
+            event.preventDefault();
+            const prompt = String(new FormData(event.currentTarget).get("prompt"));
+            void runAction(async () => {
+              insertDiagram(await api<Graph>(`/${id}/ai`, "POST", { prompt }));
+              setModal("");
+            });
+          }}>
             <div className="modal-head">
-              <h2>
-                <Sparkles size={17} /> Generate diagram
-              </h2>
-              <button type="button" className="icon-btn" onClick={() => setModal("")}>
+              <h2><Sparkles size={17} /> Generate diagram</h2>
+              <button type="button" className="icon-btn" aria-label="Close diagram generator" disabled={busy} onClick={() => setModal("")}>
                 <X size={17} />
               </button>
             </div>
             <label>
               Describe the architecture or workflow
-              <textarea
-                name="prompt"
-                rows={3}
-                minLength={2}
-                maxLength={2000}
-                placeholder="e.g. RAG chatbot, user login with cache, or microservices with Kafka"
-                required
-              />
+              <textarea name="prompt" rows={4} minLength={2} maxLength={2000} placeholder="e.g. Login flow with a cache and database" required autoFocus />
             </label>
+            {error && <p role="alert">{error}</p>}
             <div className="modal-actions">
-              <button type="button" onClick={() => setModal("")}>
-                Cancel
-              </button>
+              <button type="button" disabled={busy} onClick={() => setModal("")}>Cancel</button>
               <button type="submit" className="primary" disabled={busy}>
-                {busy ? "Generating…" : "Generate diagram"}
+                {busy ? "Generating…" : error ? "Retry generation" : "Generate diagram"}
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
 
       {persistentVoice}

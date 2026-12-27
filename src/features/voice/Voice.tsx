@@ -328,12 +328,19 @@ export default function Voice({
           </button>
 
           {devices.length > 0 && (
-            <div className="voice-device-wrap">
+            <div className="voice-device-wrap" onKeyDown={(event) => {
+              if (event.key === "Escape" && devicesOpen) {
+                event.stopPropagation();
+                event.currentTarget.querySelector("button")?.focus();
+                setDevicesOpen(false);
+              }
+            }}>
               <button
                 type="button"
                 className="voice-device-btn"
                 aria-label="Select microphone"
                 aria-expanded={devicesOpen}
+                title="Select microphone"
                 onClick={() => setDevicesOpen((v) => !v)}
               >
                 <ChevronDown size={14} />

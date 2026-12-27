@@ -3254,3 +3254,60 @@ h2 {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 138px), 1fr));
   }
 }
+
+/* Workspace feedback and panel motion */
+:root { --ui-motion: 180ms; }
+
+@keyframes workspace-reveal {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes workspace-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+:is(.native-modal[open], .doc-dropdown, .diagram-dropdown, .format-link-popover,
+  .diagram-arch-popover, .diagram-pencil-popover, .voice-device-popover,
+  .voice-error-popover, .editor-sidebar, .editor-toast, .library-empty) {
+  animation: workspace-reveal var(--ui-motion) ease-out both;
+}
+
+.native-modal[open]::backdrop { animation: workspace-fade var(--ui-motion) ease-out; }
+:is(.library, .auth-layout, .document-workspace, .diagram-workspace) {
+  animation: workspace-fade var(--ui-motion) ease-out;
+}
+button:active:not(:disabled) { box-shadow: inset 0 0 0 1px var(--border-strong); }
+button[aria-expanded="true"] { border-color: var(--border-strong); }
+.document-card { transition: transform var(--ui-motion) ease-out; }
+.document-card:hover { transform: translateY(-2px); }
+.document-card:active { transform: translateY(0); }
+
+.loading-lines { display: grid; gap: 9px; margin-block: 8px; color: var(--muted); }
+.loading-lines > span { display: flex; gap: 8px; align-items: center; }
+.loading-lines > i { height: 12px; background: var(--soft); border-radius: 4px; }
+.loading-lines > i:last-child { width: 70%; }
+.editor-dialog-form { display: grid; gap: 14px; }
+.editor-dialog-form [role="alert"], .confirm-modal [role="alert"] { color: var(--error-ink); }
+.editor-feedback { position: fixed; right: 20px; bottom: 20px; z-index: 44; pointer-events: none; }
+.editor-toast {
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+@media (min-width: 1440px) {
+  .library { max-width: 1320px; }
+  .modal-card.history-modal { width: min(680px, 100%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.native-modal[open], .doc-dropdown, .diagram-dropdown,
+    .format-link-popover, .diagram-arch-popover, .diagram-pencil-popover, .voice-device-popover,
+    .voice-error-popover, .editor-sidebar, .editor-toast, .library-empty, .library,
+    .auth-layout, .document-workspace, .diagram-workspace) { animation: none; }
+  .native-modal[open]::backdrop { animation: none; }
+  .document-card { transition: none; }
+  .document-card:hover { transform: none; }
+}

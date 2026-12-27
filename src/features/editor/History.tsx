@@ -1,3 +1,4 @@
+import { LoadingLines } from "../workspace/WorkspaceStatus";
 import { useCallback, useEffect, useState } from "react";
 import { Doc, XmlElement, XmlText, applyUpdate } from "yjs";
 import { errorMessage, type Api } from "../../lib/api";
@@ -56,17 +57,27 @@ export default function History({
   status: string;
 }) {
   const [versions, setVersions] = useState<Version[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [preview, setPreview] = useState<Doc | null>(null);
   const path = `/${id}/versions`;
   const load = useCallback(async () => {
-    const result = await api<{ versions: Version[] }>(path);
-    setVersions(result.versions);
+    setLoading(true);
+    setLoadFailed(false);
+    setMessage("");
+    try {
+      const result = await api<{ versions: Version[] }>(path);
+      setVersions(result.versions);
+    } catch (error) {
+      setLoadFailed(true);
+      setMessage(errorMessage(error));
+    } finally {
+      setLoading(false);
+    }
   }, [api, path]);
-  useEffect(() => {
-    void load().catch((error) => setMessage(errorMessage(error)));
-  }, [load]);
+  useEffect(() => { void load(); }, [load]);
   useEffect(() => () => preview?.destroy(), [preview]);
   async function action(fn: () => Promise<void>) {
     setBusy(true);
@@ -81,7 +92,6 @@ export default function History({
   }
   return (
     <>
-      <h2>Version history</h2>
       {editable && (
         <form
           onSubmit={(event) => {
@@ -102,7 +112,11 @@ export default function History({
           </button>
         </form>
       )}
-      {!versions.length && <p>No checkpoints yet.</p>}
+      {loading && <LoadingLines label="Loading checkpoints…" count={2} />}
+      {loadFailed && <button type="button" onClick={() => void load()}>Retry loading checkpoints</button>}
+      {!loading && !loadFailed && !versions.length && (
+        <p>{editable ? "Create a checkpoint to keep a version you can come back to." : "There are no checkpoints for this document yet."}</p>
+      )}
       <ul>
         {versions.map((version) => (
           <li className="member-row" key={version.id}>

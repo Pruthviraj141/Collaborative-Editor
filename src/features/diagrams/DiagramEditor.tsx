@@ -1,3 +1,4 @@
+import { useDropdown } from "../../lib/useDropdown";
 import { useFrameNodeChanges } from "./useFrameNodeChanges";
 import { useCanvasWheel } from "./useCanvasWheel";
 import { CANVAS_SCROLL_SPEED, CANVAS_MIN_ZOOM, CANVAS_MAX_ZOOM } from "./viewport";
@@ -308,6 +309,7 @@ function DiagramWorkspace({
   const [layersOpen, setLayersOpen] = useState(false);
   const [inspectorDismissed, setInspectorDismissed] = useState(false);
   const [menuOpen, setMenuOpen] = useState<"templates" | "export" | null>(null);
+  const exportMenu = useDropdown(menuOpen === "export", useCallback(() => setMenuOpen(null), []));
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([]);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
@@ -1653,10 +1655,12 @@ function DiagramWorkspace({
             </>
           )}
 
-          <div className="diagram-popover-wrap">
+          <div className="diagram-popover-wrap" {...exportMenu}>
             <button
               type="button"
               aria-label="Export"
+              aria-haspopup="menu"
+              title="Export diagram"
               aria-expanded={menuOpen === "export"}
               onClick={() => setMenuOpen(menuOpen === "export" ? null : "export")}
             >

@@ -5,7 +5,7 @@ import { publicEnvironment } from "../../lib/environment";
 import { createBrowserDatabase } from "../../lib/supabase";
 import { errorMessage, request, type Api, type DocumentRow } from "../../lib/api";
 import GuestEntry, { guestNameKey, guestNameLimit } from "./GuestEntry";
-import WorkspaceStatus, { BrandMark, ProgressMark } from "./WorkspaceStatus";
+import WorkspaceStatus, { BrandMark, LoadingLines } from "./WorkspaceStatus";
 
 const Auth = lazy(() => import("./Auth"));
 const Editor = lazy(() => import("../editor/DocumentEditor"));
@@ -149,6 +149,7 @@ export default function Workspace() {
   async function create() {
     if (busy) return;
     setBusy(true);
+    setError("");
     try {
       const result = await api<{ id: string }>("", "POST", { title: "Untitled Document" });
       go(`/documents/${result.id}`);
@@ -161,6 +162,7 @@ export default function Workspace() {
 
   async function accept() {
     setBusy(true);
+    setError("");
     try {
       const result = await api<{ id: string }>("/accept", "POST", { code: invite });
       go(`/documents/${result.id}`);
@@ -254,6 +256,7 @@ export default function Workspace() {
             className="icon-button sidebar-toggle"
             aria-label="Toggle document sidebar"
             aria-expanded={sidebar}
+            title="Toggle document sidebar"
             onClick={() => setSidebar(!sidebar)}
           >
             <PanelLeft size={18} />
@@ -293,7 +296,12 @@ export default function Workspace() {
       {id ? (
         <div className={sidebar && !isGuest ? "editor-layout has-sidebar" : "editor-layout"}>
           {sidebar && !isGuest && (
-            <aside className="editor-sidebar" aria-label="Recent documents">
+            <aside className="editor-sidebar" aria-label="Recent documents" onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                setSidebar(false);
+                document.querySelector<HTMLButtonElement>(".sidebar-toggle")?.focus();
+              }
+            }}>
               <div>
                 <strong>Recent documents</strong>
                 <button
@@ -305,7 +313,7 @@ export default function Workspace() {
                 </button>
               </div>
               {loading ? (
-                <p>Loading documents…</p>
+                <LoadingLines label="Loading documents…" />
               ) : (
                 rows
                   .filter((row) => !row.archived_at)
@@ -350,7 +358,7 @@ export default function Workspace() {
                 onClick={() => void create()}
                 disabled={busy}
               >
-                <Plus size={17} /> New document
+                <Plus size={17} /> {busy ? "Working…" : "New document"}
               </button>
             )}
           </div>
@@ -384,9 +392,7 @@ export default function Workspace() {
             </div>
           )}
           {loading && !rows.length && (
-            <p className="library-status" role="status">
-              <ProgressMark /> Loading documents…
-            </p>
+            <LoadingLines label="Loading documents…" />
           )}
           {!loading && !error && !filtered.length && (
             <div className="library-empty">

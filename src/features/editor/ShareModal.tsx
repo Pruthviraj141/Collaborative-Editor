@@ -1,7 +1,7 @@
 import { Check, Copy, Globe, Link2, RefreshCw, UserPlus, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import Modal from "../workspace/Modal";
-import { ProgressMark } from "../workspace/WorkspaceStatus";
+import { LoadingLines } from "../workspace/WorkspaceStatus";
 import { errorMessage, type Api, type ShareSettings } from "../../lib/api";
 
 export default function ShareModal({
@@ -77,6 +77,7 @@ export default function ShareModal({
   }
 
   function changeMember(userId: string, role: ShareSettings["role"] | null) {
+    if (role === null && !window.confirm("Remove this person’s access to the document?")) return;
     void api(`/${id}/members/${userId}`, "PATCH", { role })
       .then(() => {
         setMembers((current) =>
@@ -177,14 +178,20 @@ export default function ShareModal({
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void updateShare({ enabled: true, role, regenerate: true })}
+                    onClick={() => {
+                      if (window.confirm("Replace this link? People using the old link will lose access."))
+                        void updateShare({ enabled: true, role, regenerate: true });
+                    }}
                   >
                     <RefreshCw size={13} /> Regenerate link
                   </button>
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => void updateShare({ enabled: false, role })}
+                    onClick={() => {
+                      if (window.confirm("Disable this link and remove access granted through it?"))
+                        void updateShare({ enabled: false, role });
+                    }}
                   >
                     Disable link
                   </button>
@@ -206,9 +213,7 @@ export default function ShareModal({
             Try again
           </button>
         ) : (
-          <p className="share-permission" role="status">
-            <ProgressMark /> Loading link settings…
-          </p>
+          <LoadingLines label="Loading link settings…" count={2} />
         )}
       </section>
 
