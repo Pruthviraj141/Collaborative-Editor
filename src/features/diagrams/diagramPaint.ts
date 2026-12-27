@@ -1,5 +1,4 @@
-// Authored diagram colors are presentation data, shared unchanged between themes.
-// App surfaces use theme tokens; shape fills, text and strokes retain the chosen color.
+// Theme and contrast adjustments apply only at render time.
 export function diagramPaint(_channel: "fill" | "frame" | "stroke" | "text", color: string) {
   return color;
 }
@@ -27,10 +26,7 @@ function readableLabel(preferred: string, background: number[]) {
     return (Math.max(ink, base) + 0.05) / (Math.min(ink, base) + 0.05);
   };
   if (contrast(preferred) >= 4.5) return preferred;
-  for (const ink of [LIGHT_INK, DARK_INK]) {
-    if (contrast(ink) >= 4.5) return ink;
-  }
-  return contrast("#ffffff") >= contrast("#000000") ? "#ffffff" : "#000000";
+  return contrast("#000000") >= 4.5 ? "#000000" : "#ffffff";
 }
 
 export function diagramLabelPaint(
@@ -42,6 +38,8 @@ export function diagramLabelPaint(
 ) {
   const solid = /^#[\da-f]{6}$/i.test(fill);
   const channels = solid ? rgb(fill) : null;
+  // An opaque shape is its own background. App theme cannot change its ink.
+  if (channels && fillOpacity === 1) return readableLabel(textColor ?? "#000000", channels);
   const onSurface = (background: string, defaultInk: string) => {
     const base = rgb(background);
     const behindText = channels?.map((channel, i) => channel * fillOpacity + base[i]! * (1 - fillOpacity)) ?? base;

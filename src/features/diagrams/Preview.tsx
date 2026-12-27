@@ -87,7 +87,7 @@ function Preview({
             ? "none"
             : paint(node.shape === "frame" ? "frame" : "fill", node.fill ?? DEFAULT_DIAGRAM_SWATCH.fill);
         const textColor = diagramLabelPaint(
-          node.textColor ?? (fill === "none" || fill === "transparent" ? undefined : DEFAULT_DIAGRAM_SWATCH.textColor),
+          node.textColor,
           fill,
           paper ? "#f7f9f8" : "#f8f8f5",
           node.shape === "frame" ? 0.45 : 1,
@@ -274,6 +274,7 @@ function Preview({
               <text
                 x={node.shape === "frame" ? 14 : textX}
                 y={baseTextY}
+                fill={textColor}
                 style={{ fill: textColor }}
                 textAnchor={node.shape === "frame" ? "start" : anchor}
                 dominantBaseline="middle"

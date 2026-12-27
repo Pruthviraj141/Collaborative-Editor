@@ -304,10 +304,7 @@ export const ShapeNode = memo(function ShapeNode({
         : shape === "frame"
           ? `${data.radius ?? 10}px`
           : `${data.radius ?? 6}px`;
-  const textColor = diagramLabelPaint(
-    data.textColor ?? (fill === "transparent" ? undefined : DEFAULT_DIAGRAM_SWATCH.textColor),
-    fill
-  );
+  const textColor = diagramLabelPaint(data.textColor, fill);
   const fontSize = data.fontSize ?? DEFAULT_DIAGRAM_FONT_SIZE;
   const fontWeight = data.fontWeight ?? (shape === "frame" ? 600 : 500);
   const align = data.align ?? (shape === "frame" ? "left" : "center");
