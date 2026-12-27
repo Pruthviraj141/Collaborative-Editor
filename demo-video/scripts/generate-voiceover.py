@@ -77,6 +77,30 @@ async def synth_edge_tts(text: str, out_mp3: str, voice: str = "en-IN-NeerjaNeur
     await comm.save(out_mp3)
 
 
+def decode_16k_mono(mp3_path: str):
+    import numpy as np
+
+    pcm = subprocess.check_output(
+        [
+            "ffmpeg",
+            "-y",
+            "-i",
+            mp3_path,
+            "-f",
+            "f32le",
+            "-acodec",
+            "pcm_f32le",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "pipe:1",
+        ],
+        stderr=subprocess.DEVNULL,
+    )
+    return np.frombuffer(pcm, dtype=np.float32).copy()
+
+
 def probe_duration(path: str) -> float:
     out = subprocess.check_output(
         [
@@ -164,7 +188,8 @@ async def main():
         dur_frames = max(150, round(total_scene_sec * FPS))
 
         # Exact millisecond word transcription via faster-whisper on the actual generated audio
-        segments, _ = whisper.transcribe(mp3_path, word_timestamps=True, language="en")
+        audio_16k = decode_16k_mono(mp3_path)
+        segments, _ = whisper.transcribe(audio_16k, word_timestamps=True, language="en")
         scene_audio_start_ms = ((scene_start_frame + AUDIO_LEAD_FRAMES) / FPS) * 1000.0
         raw_words = []
         for seg in segments:
