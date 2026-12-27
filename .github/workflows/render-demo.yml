@@ -4,23 +4,14 @@ on:
   workflow_dispatch:
     inputs:
       voice:
-        description: Indian-English neural voice
+        description: Narration voice (Kokoro af_heart = studio natural; Neerja = Indian English)
         required: true
-        default: en-IN-NeerjaExpressiveNeural
+        default: af_heart
         type: choice
         options:
-          - en-IN-NeerjaExpressiveNeural
+          - af_heart
+          - af_bella
           - en-IN-NeerjaNeural
-          - en-IN-PrabhatNeural
-      formats:
-        description: Video aspect ratios to render
-        required: true
-        default: both
-        type: choice
-        options:
-          - both
-          - 16x9
-          - 9x16
 
 permissions:
   contents: read
@@ -43,11 +34,31 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install ffmpeg and edge-tts
+      - name: Cache Kokoro & Whisper models
+        uses: actions/cache@v4
+        with:
+          path: |
+            demo-video/.models
+            ~/.cache/huggingface
+          key: ${{ runner.os }}-tts-whisper-v2
+
+      - name: Install ffmpeg and speech stack (Kokoro + faster-whisper + edge-tts)
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg
-          pip install --no-cache-dir edge-tts
+          pip install --no-cache-dir kokoro-onnx faster-whisper soundfile edge-tts
+
+      - name: Ensure Kokoro ONNX voice weights
+        run: |
+          mkdir -p demo-video/.models
+          if [ ! -f demo-video/.models/kokoro-v1.0.onnx ]; then
+            curl -fsSL -o demo-video/.models/kokoro-v1.0.onnx \
+              https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.onnx || true
+          fi
+          if [ ! -f demo-video/.models/voices-v1.0.bin ]; then
+            curl -fsSL -o demo-video/.models/voices-v1.0.bin \
+              https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin || true
+          fi
 
       - name: Install demo-video & Playwright
         working-directory: demo-video
@@ -56,41 +67,37 @@ jobs:
           npm install --no-save playwright
           npx playwright install chromium --with-deps
 
-      - name: Generate Indian-English voiceover & 60fps timings
+      - name: Generate synced per-scene voiceover & exact Whisper word timestamps
         env:
-          WF_DEMO_VOICE: ${{ inputs.voice || 'en-IN-NeerjaExpressiveNeural' }}
+          WF_DEMO_VOICE: ${{ inputs.voice || 'af_heart' }}
+          KOKORO_MODEL_DIR: ${{ github.workspace }}/demo-video/.models
         run: python3 demo-video/scripts/generate-voiceover.py
 
-      - name: Capture live WriterFlow UI with Playwright
+      - name: Record real two-browser live collaboration (Owner + Guest)
         env:
           WRITERFLOW_URL: https://writerflow.pruthvi141.workers.dev
         run: node demo-video/scripts/capture-live-ui.mjs
 
-      - name: Typecheck Remotion project
+      - name: Typecheck Remotion composition
         working-directory: demo-video
         run: npx tsc --noEmit
 
-      - name: Render 60fps MP4 videos with Remotion
+      - name: Render single 16:9 60fps MP4 with Remotion
         working-directory: demo-video
         run: |
           mkdir -p out
           HAS_VOICE=false
-          HAS_CAPS=false
-          [ -f public/voiceover.mp3 ] && HAS_VOICE=true
-          [ -f public/captures/writing-live.png ] && [ -f public/captures/diagram-light.png ] && [ -f public/captures/diagram-dark.png ] && HAS_CAPS=true
-          PROPS="{\"hasVoiceover\":${HAS_VOICE},\"hasLiveCapture\":${HAS_CAPS}}"
-          FORMATS="${{ inputs.formats || 'both' }}"
-          if [ "$FORMATS" = "both" ] || [ "$FORMATS" = "16x9" ]; then
-            npx remotion render src/index.ts WriterFlowDemo16x9 out/writerflow-demo-16x9.mp4 --codec=h264 --crf=18 --props="$PROPS"
-          fi
-          if [ "$FORMATS" = "both" ] || [ "$FORMATS" = "9x16" ]; then
-            npx remotion render src/index.ts WriterFlowDemo9x16 out/writerflow-demo-9x16.mp4 --codec=h264 --crf=18 --props="$PROPS"
-          fi
+          HAS_DUAL=false
+          HAS_BED=false
+          [ -f public/audio/hook.mp3 ] && [ -f public/audio/collab.mp3 ] && HAS_VOICE=true
+          [ -f public/captures/user-a.mp4 ] && [ -f public/captures/user-b.mp4 ] && HAS_DUAL=true
+          [ -f public/audio/ambient-bed.mp3 ] && HAS_BED=true
+          PROPS="{\"hasVoiceover\":${HAS_VOICE},\"hasDualVideos\":${HAS_DUAL},\"hasAmbientBed\":${HAS_BED}}"
+          npx remotion render src/index.ts WriterFlowDemo16x9 out/writerflow-demo-16x9.mp4 --codec=h264 --crf=17 --props="$PROPS"
 
-      - name: Upload rendered demo MP4 artifacts
+      - name: Upload 16:9 60fps demo MP4
         uses: actions/upload-artifact@v4
         with:
-          name: writerflow-demo-60fps
-          path: demo-video/out/*.mp4
+          name: writerflow-demo-16x9
+          path: demo-video/out/writerflow-demo-16x9.mp4
           retention-days: 30
-

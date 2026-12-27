@@ -12,6 +12,8 @@ test-results/
 demo-video/node_modules/
 demo-video/out/
 demo-video/public/captures/
+demo-video/public/audio/
+demo-video/.models/
 demo-video/public/voiceover.mp3
 *.local
 
@@ -27,4 +29,6 @@ test-results/
 demo-video/node_modules/
 demo-video/out/
 demo-video/public/captures/
+demo-video/public/audio/
+demo-video/.models/
 demo-video/public/voiceover.mp3

@@ -5,7 +5,8 @@ import { WriterFlowDemo, type WriterFlowDemoProps } from "./WriterFlowDemo";
 
 const defaultProps: WriterFlowDemoProps = {
   hasVoiceover: true,
-  hasLiveCapture: true
+  hasDualVideos: true,
+  hasAmbientBed: true
 };
 
 export const RemotionRoot: React.FC = () => {
@@ -13,26 +14,14 @@ export const RemotionRoot: React.FC = () => {
   const fps = timings.fps || 60;
 
   return (
-    <>
-      <Composition
-        id="WriterFlowDemo16x9"
-        component={WriterFlowDemo}
-        durationInFrames={durationInFrames}
-        fps={fps}
-        width={1920}
-        height={1080}
-        defaultProps={defaultProps}
-      />
-      <Composition
-        id="WriterFlowDemo9x16"
-        component={WriterFlowDemo}
-        durationInFrames={durationInFrames}
-        fps={fps}
-        width={1080}
-        height={1920}
-        defaultProps={defaultProps}
-      />
-    </>
+    <Composition
+      id="WriterFlowDemo16x9"
+      component={WriterFlowDemo}
+      durationInFrames={durationInFrames}
+      fps={fps}
+      width={1920}
+      height={1080}
+      defaultProps={defaultProps}
+    />
   );
 };
-

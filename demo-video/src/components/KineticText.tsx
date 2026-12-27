@@ -1,13 +1,14 @@
-import React from "react";
-import { interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import React, { useMemo } from "react";
+import { createTikTokStyleCaptions, type Caption, type TikTokPage } from "@remotion/captions";
+import {
+  AbsoluteFill,
+  Sequence,
+  interpolate,
+  spring,
+  useCurrentFrame,
+  useVideoConfig
+} from "remotion";
 import { FONT_STACK, WF_THEME } from "../theme";
-
-export type CaptionWord = {
-  sceneId: string;
-  text: string;
-  startFrame: number;
-  endFrame: number;
-};
 
 export const KineticHeadline: React.FC<{
   text: string;
@@ -15,46 +16,42 @@ export const KineticHeadline: React.FC<{
   delayFrames?: number;
   fontSize?: number;
   color?: string;
-  align?: "left" | "center";
-}> = ({
-  text,
-  highlight,
-  delayFrames = 0,
-  fontSize = 52,
-  color = WF_THEME.ink,
-  align = "center"
-}) => {
+}> = ({ text, highlight, delayFrames = 0, fontSize = 54, color = "#f8fafc" }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const words = text.split(" ");
+  const highlights = new Set(
+    (highlight ?? "")
+      .toLowerCase()
+      .split(" ")
+      .filter(Boolean)
+  );
 
   return (
     <div
       style={{
         display: "flex",
         flexWrap: "wrap",
-        justifyContent: align === "center" ? "center" : "flex-start",
-        gap: `${Math.round(fontSize * 0.24)}px ${Math.round(fontSize * 0.28)}px`,
+        justifyContent: "center",
+        gap: `${Math.round(fontSize * 0.2)}px ${Math.round(fontSize * 0.26)}px`,
         fontFamily: FONT_STACK,
         fontSize,
-        fontWeight: 750,
-        lineHeight: 1.15,
+        fontWeight: 800,
+        lineHeight: 1.12,
         letterSpacing: "-0.03em",
         color
       }}
     >
       {words.map((word, index) => {
-        const localFrame = frame - delayFrames - index * 3;
+        const localFrame = frame - delayFrames - index * 2.5;
         const progress = spring({
           frame: localFrame,
           fps,
-          config: { damping: 16, stiffness: 210, mass: 0.7 }
+          config: { damping: 15, stiffness: 220, mass: 0.65 }
         });
-        const y = interpolate(progress, [0, 1], [24, 0]);
-        const scale = interpolate(progress, [0, 1], [0.92, 1]);
-        const isHighlighted =
-          highlight !== undefined &&
-          highlight.toLowerCase().split(" ").includes(word.replace(/[.,!?]/g, "").toLowerCase());
+        const y = interpolate(progress, [0, 1], [22, 0]);
+        const cleanWord = word.replace(/[.,!?—]/g, "").toLowerCase();
+        const isHighlighted = highlights.has(cleanWord);
 
         return (
           <span
@@ -62,8 +59,8 @@ export const KineticHeadline: React.FC<{
             style={{
               display: "inline-block",
               opacity: progress,
-              transform: `translateY(${y}px) scale(${scale})`,
-              color: isHighlighted ? WF_THEME.teal : color
+              transform: `translateY(${y}px) scale(${interpolate(progress, [0, 1], [0.9, 1])})`,
+              color: isHighlighted ? "#34d399" : color
             }}
           >
             {word}
@@ -74,39 +71,28 @@ export const KineticHeadline: React.FC<{
   );
 };
 
-export const KineticCaptions: React.FC<{
-  words: CaptionWord[];
-  isVertical: boolean;
-}> = ({ words, isVertical }) => {
+const CaptionPageView: React.FC<{ page: TikTokPage }> = ({ page }) => {
   const frame = useCurrentFrame();
-  if (!words.length) return null;
+  const { fps } = useVideoConfig();
 
-  // Group words into tidy 6-word chunks per page
-  const pageSize = isVertical ? 5 : 7;
-  const pages: CaptionWord[][] = [];
-  for (let i = 0; i < words.length; i += pageSize) {
-    pages.push(words.slice(i, i + pageSize));
-  }
-
-  const activePage = pages.find((page) => {
-    const first = page[0]!;
-    const last = page[page.length - 1]!;
-    return frame >= first.startFrame - 6 && frame <= last.endFrame + 12;
+  const pop = spring({
+    frame,
+    fps,
+    config: { damping: 18, stiffness: 260, mass: 0.55 }
   });
-
-  if (!activePage) return null;
+  const currentTimeMs = (frame / fps) * 1000;
+  const absoluteTimeMs = page.startMs + currentTimeMs;
 
   return (
     <div
       style={{
         position: "absolute",
-        left: 48,
-        right: 48,
-        bottom: isVertical ? 96 : 38,
+        left: 64,
+        right: 64,
+        bottom: 34,
         display: "flex",
         justifyContent: "center",
-        pointerEvents: "none",
-        zIndex: 40
+        pointerEvents: "none"
       }}
     >
       <div
@@ -114,39 +100,91 @@ export const KineticCaptions: React.FC<{
           display: "inline-flex",
           flexWrap: "wrap",
           justifyContent: "center",
-          gap: "6px 10px",
-          padding: isVertical ? "14px 22px" : "11px 22px",
+          alignItems: "center",
+          padding: "11px 24px",
           borderRadius: 16,
-          background: "rgba(20, 27, 36, 0.88)",
-          border: "1px solid rgba(255, 255, 255, 0.14)",
-          boxShadow: "0 14px 36px rgba(15, 23, 42, 0.28)",
-          maxWidth: isVertical ? 900 : 1080
+          background: "rgba(9, 14, 22, 0.88)",
+          border: "1px solid rgba(148, 163, 184, 0.24)",
+          boxShadow: "0 18px 42px rgba(0, 0, 0, 0.45)",
+          transform: `translateY(${interpolate(pop, [0, 1], [10, 0])}px) scale(${interpolate(
+            pop,
+            [0, 1],
+            [0.96, 1]
+          )})`,
+          opacity: pop,
+          maxWidth: 1180
         }}
       >
-        {activePage.map((w, idx) => {
-          const isCurrent = frame >= w.startFrame && frame <= w.endFrame + 4;
-          const isSpoken = frame > w.endFrame + 4;
-          return (
-            <span
-              key={`${w.startFrame}-${idx}`}
-              style={{
-                fontFamily: FONT_STACK,
-                fontSize: isVertical ? 32 : 26,
-                fontWeight: isCurrent ? 700 : 500,
-                lineHeight: 1.25,
-                padding: "2px 6px",
-                borderRadius: 8,
-                background: isCurrent ? "rgba(23, 100, 81, 0.92)" : "transparent",
-                color: isCurrent ? "#ffffff" : isSpoken ? "#e2e8f0" : "#94a3b8",
-                transform: isCurrent ? "scale(1.06)" : "scale(1)"
-              }}
-            >
-              {w.text}
-            </span>
-          );
-        })}
+        <div
+          style={{
+            fontFamily: FONT_STACK,
+            fontSize: 27,
+            fontWeight: 600,
+            lineHeight: 1.32,
+            whiteSpace: "pre-wrap",
+            textAlign: "center"
+          }}
+        >
+          {page.tokens.map((token, idx) => {
+            const isActive = token.fromMs <= absoluteTimeMs && token.toMs >= absoluteTimeMs;
+            const isSpoken = absoluteTimeMs > token.toMs;
+
+            return (
+              <span
+                key={`${token.fromMs}-${idx}`}
+                style={{
+                  color: isActive ? "#ffffff" : isSpoken ? "#e2e8f0" : "#94a3b8",
+                  background: isActive ? WF_THEME.tealDeep : "transparent",
+                  borderRadius: 7,
+                  padding: isActive ? "2px 7px" : "2px 1px",
+                  fontWeight: isActive ? 800 : 600
+                }}
+              >
+                {token.text}
+              </span>
+            );
+          })}
+        </div>
       </div>
     </div>
   );
 };
 
+export const KineticCaptions: React.FC<{ captions: Caption[] }> = ({ captions }) => {
+  const { fps } = useVideoConfig();
+
+  const { pages } = useMemo(() => {
+    if (!captions.length) return { pages: [] as TikTokPage[] };
+    return createTikTokStyleCaptions({
+      captions,
+      combineTokensWithinMilliseconds: 1050
+    });
+  }, [captions]);
+
+  if (!pages.length) return null;
+
+  return (
+    <AbsoluteFill style={{ pointerEvents: "none", zIndex: 50 }}>
+      {pages.map((page, index) => {
+        const nextPage = pages[index + 1] ?? null;
+        const startFrame = Math.max(0, Math.floor((page.startMs / 1000) * fps));
+        const pageEndMs = Math.max(
+          page.startMs + 500,
+          page.tokens[page.tokens.length - 1]?.toMs ?? page.startMs + 1000
+        );
+        const endFrame = Math.min(
+          nextPage ? Math.floor((nextPage.startMs / 1000) * fps) : Math.ceil(((pageEndMs + 450) / 1000) * fps),
+          Math.ceil(((pageEndMs + 450) / 1000) * fps)
+        );
+        const durationInFrames = endFrame - startFrame;
+        if (durationInFrames <= 1) return null;
+
+        return (
+          <Sequence key={`${page.startMs}-${index}`} from={startFrame} durationInFrames={durationInFrames}>
+            <CaptionPageView page={page} />
+          </Sequence>
+        );
+      })}
+    </AbsoluteFill>
+  );
+};

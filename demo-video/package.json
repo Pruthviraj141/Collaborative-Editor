@@ -10,7 +10,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@remotion/captions": "^4.0.551",
     "@remotion/cli": "^4.0.242",
+    "@remotion/google-fonts": "^4.0.551",
+    "@remotion/motion-blur": "^4.0.551",
+    "@remotion/paths": "^4.0.551",
     "@remotion/transitions": "^4.0.242",
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",
@@ -23,4 +27,3 @@
     "typescript": "^5.7.3"
   }
 }
-

@@ -1,16 +1,14 @@
 {
   "fps": 60,
-  "voice": "en-IN-NeerjaExpressiveNeural",
-  "transitionFrames": 18,
-  "totalDurationInFrames": 3000,
+  "voice": "af_heart",
+  "transitionFrames": 16,
+  "totalDurationInFrames": 2100,
   "scenes": [
-    { "id": "tab-chaos", "durationInFrames": 468, "startFrame": 0 },
-    { "id": "meet-writerflow", "durationInFrames": 498, "startFrame": 450 },
-    { "id": "voice-first", "durationInFrames": 618, "startFrame": 930 },
-    { "id": "smart-pen", "durationInFrames": 678, "startFrame": 1530 },
-    { "id": "guest-share", "durationInFrames": 498, "startFrame": 2190 },
-    { "id": "outro", "durationInFrames": 330, "startFrame": 2670 }
+    { "id": "hook", "audioFile": "audio/hook.mp3", "audioLeadFrames": 6, "durationInFrames": 330, "startFrame": 0, "audioDurSec": 4.2 },
+    { "id": "collab", "audioFile": "audio/collab.mp3", "audioLeadFrames": 6, "durationInFrames": 480, "startFrame": 314, "audioDurSec": 6.5 },
+    { "id": "voice", "audioFile": "audio/voice.mp3", "audioLeadFrames": 6, "durationInFrames": 450, "startFrame": 778, "audioDurSec": 6.0 },
+    { "id": "diagrams", "audioFile": "audio/diagrams.mp3", "audioLeadFrames": 6, "durationInFrames": 540, "startFrame": 1212, "audioDurSec": 7.5 },
+    { "id": "outro", "audioFile": "audio/outro.mp3", "audioLeadFrames": 6, "durationInFrames": 360, "startFrame": 1736, "audioDurSec": 4.8 }
   ],
   "captions": []
 }
-

@@ -1,22 +1,28 @@
+import { loadFont } from "@remotion/google-fonts/PlusJakartaSans";
+
+const { fontFamily: jakartaFont } = loadFont("normal", {
+  weights: ["500", "600", "700", "800"],
+  subsets: ["latin"]
+});
+
 export const WF_THEME = {
-  bgLight: "#f4f6f9",
+  stageBg: "#0d131c",
+  stageGlowA: "#16293d",
+  stageGlowB: "#11332c",
   paper: "#fcfcfa",
   surface: "#ffffff",
-  ink: "#1f2937",
-  muted: "#5b6778",
-  border: "#dce2ea",
-  accent: "#466d99",
-  accentSoft: "#e8eff7",
-  teal: "#176451",
-  tealSoft: "#e3f0eb",
-  amber: "#b8873d",
-  amberSoft: "#fff3d9",
-  rose: "#b86f79",
+  ink: "#0f172a",
+  muted: "#64748b",
+  border: "#dce3ec",
+  accent: "#3b82f6",
+  accentDeep: "#1d4ed8",
+  teal: "#10b981",
+  tealDeep: "#0f766e",
+  amber: "#f59e0b",
+  rose: "#f43f5e",
   darkCanvas: "#141b24",
-  darkSurface: "#1d2430",
-  darkBorder: "#323d4d"
+  darkSurface: "#1c2532",
+  darkBorder: "#324054"
 } as const;
 
-export const FONT_STACK =
-  '"Inter", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif';
-
+export const FONT_STACK = `${jakartaFont}, "Inter", system-ui, -apple-system, sans-serif`;
