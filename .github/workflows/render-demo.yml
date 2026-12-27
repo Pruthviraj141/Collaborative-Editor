@@ -1,0 +1,96 @@
+name: Render WriterFlow Demo Video
+
+on:
+  workflow_dispatch:
+    inputs:
+      voice:
+        description: Indian-English neural voice
+        required: true
+        default: en-IN-NeerjaExpressiveNeural
+        type: choice
+        options:
+          - en-IN-NeerjaExpressiveNeural
+          - en-IN-NeerjaNeural
+          - en-IN-PrabhatNeural
+      formats:
+        description: Video aspect ratios to render
+        required: true
+        default: both
+        type: choice
+        options:
+          - both
+          - 16x9
+          - 9x16
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install ffmpeg and edge-tts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          pip install --no-cache-dir edge-tts
+
+      - name: Install demo-video & Playwright
+        working-directory: demo-video
+        run: |
+          npm install
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+
+      - name: Generate Indian-English voiceover & 60fps timings
+        env:
+          WF_DEMO_VOICE: ${{ inputs.voice || 'en-IN-NeerjaExpressiveNeural' }}
+        run: python3 demo-video/scripts/generate-voiceover.py
+
+      - name: Capture live WriterFlow UI with Playwright
+        env:
+          WRITERFLOW_URL: https://writerflow.pruthvi141.workers.dev
+        run: node demo-video/scripts/capture-live-ui.mjs
+
+      - name: Typecheck Remotion project
+        working-directory: demo-video
+        run: npx tsc --noEmit
+
+      - name: Render 60fps MP4 videos with Remotion
+        working-directory: demo-video
+        run: |
+          mkdir -p out
+          HAS_VOICE=false
+          HAS_CAPS=false
+          [ -f public/voiceover.mp3 ] && HAS_VOICE=true
+          [ -f public/captures/writing-live.png ] && [ -f public/captures/diagram-light.png ] && [ -f public/captures/diagram-dark.png ] && HAS_CAPS=true
+          PROPS="{\"hasVoiceover\":${HAS_VOICE},\"hasLiveCapture\":${HAS_CAPS}}"
+          FORMATS="${{ inputs.formats || 'both' }}"
+          if [ "$FORMATS" = "both" ] || [ "$FORMATS" = "16x9" ]; then
+            npx remotion render src/index.ts WriterFlowDemo16x9 out/writerflow-demo-16x9.mp4 --codec=h264 --crf=18 --props="$PROPS"
+          fi
+          if [ "$FORMATS" = "both" ] || [ "$FORMATS" = "9x16" ]; then
+            npx remotion render src/index.ts WriterFlowDemo9x16 out/writerflow-demo-9x16.mp4 --codec=h264 --crf=18 --props="$PROPS"
+          fi
+
+      - name: Upload rendered demo MP4 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: writerflow-demo-60fps
+          path: demo-video/out/*.mp4
+          retention-days: 30
+

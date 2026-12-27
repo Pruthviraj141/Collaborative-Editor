@@ -1,0 +1,16 @@
+{
+  "fps": 60,
+  "voice": "en-IN-NeerjaExpressiveNeural",
+  "transitionFrames": 18,
+  "totalDurationInFrames": 3000,
+  "scenes": [
+    { "id": "tab-chaos", "durationInFrames": 468, "startFrame": 0 },
+    { "id": "meet-writerflow", "durationInFrames": 498, "startFrame": 450 },
+    { "id": "voice-first", "durationInFrames": 618, "startFrame": 930 },
+    { "id": "smart-pen", "durationInFrames": 678, "startFrame": 1530 },
+    { "id": "guest-share", "durationInFrames": 498, "startFrame": 2190 },
+    { "id": "outro", "durationInFrames": 330, "startFrame": 2670 }
+  ],
+  "captions": []
+}
+

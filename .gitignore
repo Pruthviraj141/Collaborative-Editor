@@ -9,6 +9,10 @@ dist/
 !.dev.vars.example
 playwright-report/
 test-results/
+demo-video/node_modules/
+demo-video/out/
+demo-video/public/captures/
+demo-video/public/voiceover.mp3
 *.local
 
 # WriterFlow 2.0 local runtime and secrets
@@ -20,3 +24,7 @@ test-results/
 !.env.example
 playwright-report/
 test-results/
+demo-video/node_modules/
+demo-video/out/
+demo-video/public/captures/
+demo-video/public/voiceover.mp3
