@@ -56,10 +56,12 @@ function WorkspacePreview() {
 
 export default function Auth({
   client,
-  theme
+  theme,
+  notice
 }: {
   client: SupabaseClient | null;
   theme: ReactNode;
+  notice?: string;
 }) {
   const [create, setCreate] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -173,6 +175,7 @@ export default function Auth({
         </form>
         {!client && <p role="alert">Authentication is not configured.</p>}
         {error && <p role="alert">{error}</p>}
+        {notice && <p role="status">{notice}</p>}
       </section>
     </main>
   );

@@ -14,6 +14,8 @@ const client = url && key ? createBrowserDatabase(url, key) : null;
 
 export default function Workspace() {
   const [session, setSession] = useState<Session | null>(null);
+  const [signOutNotice, setSignOutNotice] = useState("");
+  const lastUser = useRef<string | undefined>(undefined);
   const [ready, setReady] = useState(!client);
   const [pathname, setPathname] = useState(location.pathname);
   const [dark, setDark] = useState(
@@ -48,6 +50,23 @@ export default function Workspace() {
   const updateRow = useCallback((documentId: string, title: string) => {
     setRows((current) => current.map((row) => (row.id === documentId ? { ...row, title } : row)));
   }, []);
+
+  const userId = session?.user.id;
+  useEffect(() => {
+    const previous = lastUser.current;
+    lastUser.current = userId;
+    if (userId) setSignOutNotice("");
+    if (!previous || previous === userId) return;
+    void import("../editor/documentCache").then(({ clearDurableDocumentCopies }) =>
+      clearDurableDocumentCopies(previous)
+    ).then(({ retained }) => {
+      if (retained && !lastUser.current) setSignOutNotice(
+        "Some local edits were kept for recovery. Sign back in with the same account to reconnect them."
+      );
+    }).catch(() => {
+      if (!lastUser.current) setSignOutNotice("Local copies could not be cleared on this device.");
+    });
+  }, [userId]);
 
   const invite = new URLSearchParams(location.search).get("invite");
 
@@ -238,7 +257,7 @@ export default function Workspace() {
   if (!session)
     return (
       <Suspense fallback={<WorkspaceStatus message="Opening WriterFlow…" />}>
-        <Auth client={client} theme={theme} />
+        <Auth client={client} theme={theme} notice={signOutNotice} />
       </Suspense>
     );
 

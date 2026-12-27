@@ -7,3 +7,5 @@ Connecting means no authorized room yet; Connected means transport ready; Saving
 On reconnect refresh auth/role, check content epoch, sync Yjs differential updates and await durability ack. Revoked users cannot upload queued changes; provide a local export instead. A restore epoch mismatch prompts recovery/export rather than silently merging superseded edits. Network status is only a hint; real connection events drive state. Retry with bounded exponential backoff/jitter; avoid duplicate providers.
 
 Acceptance: two users edit offline, reload one browser, reconnect and converge; kill room runtime then recover; revoke one user and prove offline updates cannot bypass permissions. See [testing](testing.md).
+
+On sign-out, WriterFlow removes this account’s IndexedDB copies only if their serialized content matches a recorded durable acknowledgment. Caches that contain unconfirmed edits, copies in use in other tabs, and older caches without proof of a durable save are retained and reported. Open those documents under the same account and let them synchronize before signing out again. Other accounts’ caches are outside this cleanup.

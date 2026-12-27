@@ -1,5 +1,5 @@
 import { HocuspocusProvider } from "@hocuspocus/provider";
-import { IndexeddbPersistence } from "y-indexeddb";
+import { openDocumentCache } from "./documentCache";
 import * as Y from "yjs";
 import { randomId } from "../../../shared/diagrams";
 
@@ -30,7 +30,9 @@ export function connectRoom({
   url.searchParams.set("epoch", String(epoch));
   const cache = readOnly
     ? null
-    : new IndexeddbPersistence(`writerflow:${userId}:${id}:${epoch}`, doc);
+    : openDocumentCache(userId, id, epoch, doc);
+  let durable = false;
+  doc.on("update", () => { durable = false; });
   let connected = false;
   let retrying = false;
   let authenticated = false;
@@ -113,6 +115,7 @@ export function connectRoom({
       ) {
         clearTimeout(timeout);
         probe = undefined;
+        durable = true;
         status("Saved");
       }
     }
@@ -122,7 +125,7 @@ export function connectRoom({
   addEventListener("offline", offline);
   addEventListener("online", online);
   if (cache)
-    void cache.whenSynced
+    void cache.ready
       .then(() => {
         if (!disposed && doc.getXmlFragment("default").length) ready();
       })
@@ -139,8 +142,8 @@ export function connectRoom({
       removeEventListener("offline", offline);
       removeEventListener("online", online);
       provider.destroy();
-      void cache?.destroy();
-      doc.destroy();
+      if (cache) void cache.close(durable).finally(() => doc.destroy());
+      else doc.destroy();
     }
   };
 }
