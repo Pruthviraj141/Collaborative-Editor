@@ -37,6 +37,7 @@
     "@tiptap/react": "3.35.3",
     "@tiptap/starter-kit": "3.35.3",
     "@xyflow/react": "12.10.1",
+    "docx": "9.21.0",
     "hono": "5.0.5",
     "livekit-client": "2.26.3",
     "livekit-server-sdk": "2.21.0",

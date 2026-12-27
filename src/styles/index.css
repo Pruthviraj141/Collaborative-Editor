@@ -1168,6 +1168,7 @@ h2 {
   font-family: Georgia, "Times New Roman", serif;
   font-size: 17.5px;
   line-height: 1.7;
+  text-wrap: pretty;
 }
 
 .writing-body p {
@@ -1892,6 +1893,11 @@ h2 {
   cursor: grabbing;
 }
 
+.diagram-stage.tool-hand :is(.react-flow__node, .react-flow__edge, .react-flow__handle),
+.diagram-stage.tool-hand :is(.react-flow__node, .react-flow__edge) * {
+  pointer-events: none;
+}
+
 .diagram-stage:not(.tool-select):not(.tool-hand) .react-flow__pane {
   cursor: crosshair;
 }
@@ -2301,9 +2307,9 @@ h2 {
 
 .diagram-tool-btn kbd {
   display: block;
-  font-family: ui-sans-serif, system-ui, sans-serif;
-  font-size: 9px;
-  font-weight: 500;
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 600;
   line-height: 1;
   color: var(--muted);
   pointer-events: none;
@@ -2712,6 +2718,7 @@ h2 {
 }
 
 .diagram-ghost-dims {
+  font-variant-numeric: tabular-nums;
   font: 600 11px ui-monospace, monospace;
   padding: 2px 6px;
   border-radius: 4px;

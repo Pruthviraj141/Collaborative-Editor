@@ -51,7 +51,8 @@ import { CollaborationCaret } from "@tiptap/extension-collaboration-caret";
 import { TableKit } from "@tiptap/extension-table";
 import { TaskList } from "@tiptap/extension-task-list";
 import { TaskItem } from "@tiptap/extension-task-item";
-import { errorMessage, type Api, type DocumentAccess } from "../../lib/api";
+import { errorMessage, readDocumentAsset, type Api, type DocumentAccess } from "../../lib/api";
+import { downloadFile, exportFilename } from "../../lib/download";
 import { randomId, setDiagramTitle } from "../../../shared/diagrams";
 import type { Graph } from "../../../shared/graph";
 import { appendGraph, useDiagramTitle, useGraph } from "../diagrams/model";
@@ -968,6 +969,28 @@ function WritingRoom({
             </button>
             {actionsOpen && (
               <div className="doc-dropdown" role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!editor || busy || denied}
+                  onClick={() => {
+                    if (!editor) return;
+                    setActionsOpen(false);
+                    const title = grant.document.title;
+                    void runAction(async () => {
+                      const { exportWord } = await import("./exportWord");
+                      const file = await exportWord({
+                        title,
+                        html: editor.getHTML(),
+                        doc: room.doc,
+                        loadAsset: (assetId) => readDocumentAsset(id, assetId, token.current)
+                      });
+                      downloadFile(file, exportFilename(title, "docx"));
+                    });
+                  }}
+                >
+                  <FileDown size={15} /> Export Word (.docx)
+                </button>
                 <button
                   type="button"
                   role="menuitem"

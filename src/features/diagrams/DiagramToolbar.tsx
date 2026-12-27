@@ -325,7 +325,7 @@ export const DiagramToolbar = memo(function DiagramToolbar({
               <button
                 type="button"
                 className={`diagram-tool-btn ${activeTool === tool ? "is-active" : ""}`}
-                title={`${label} (${shortcut})${tool === "hand" ? " · Space + drag for temporary pan" : draggableShape ? " · Click or drag to canvas" : ""}`}
+                title={tool === "hand" ? "Hand · Tap Shift with no selection, or hold Space while dragging" : `${label} (${shortcut})${draggableShape ? " · Click or drag to canvas" : ""}`}
                 aria-label={`${label}, shortcut ${shortcut}`}
                 aria-keyshortcuts={tool === "hand" ? "Shift" : shortcut.toLowerCase()}
                 aria-pressed={activeTool === tool}

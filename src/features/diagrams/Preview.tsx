@@ -1,6 +1,6 @@
 import { DEFAULT_DIAGRAM_FONT_SIZE } from "./defaults";
 import { memo, useEffect, useState } from "react";
-import type { Graph, GraphNode } from "../../../shared/graph";
+import type { Graph, GraphEdge, GraphNode } from "../../../shared/graph";
 import { DEFAULT_DIAGRAM_SWATCH } from "../../../shared/diagramColors";
 import { getCachedBrandIcon, loadIconCatalog } from "./BrandIcon";
 import { diagramPaint } from "./diagramPaint";
@@ -13,9 +13,19 @@ import {
   smoothStrokeSvgPath
 } from "./geometry";
 
-export function bounds(nodes: GraphNode[]) {
+export function bounds(nodes: GraphNode[], edges: GraphEdge[] = []) {
   if (!nodes.length) return { left: -24, top: -24, width: 240, height: 120 };
-  const boxes = nodes.map(nodeBounds);
+  const boxes = nodes.map((node) => {
+    const box = nodeBounds(node);
+    if (node.shape !== "line" || !node.lineAngle) return box;
+    const angle = node.lineAngle * Math.PI / 180;
+    const width = Math.abs(box.width * Math.cos(angle)) + Math.abs(box.height * Math.sin(angle));
+    const height = Math.abs(box.width * Math.sin(angle)) + Math.abs(box.height * Math.cos(angle));
+    return { x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height };
+  });
+  for (const edge of edges) {
+    for (const point of edge.waypoints ?? []) boxes.push({ ...point, width: 0, height: 0 });
+  }
   const left = Math.min(...boxes.map((b) => b.x)) - 28;
   const top = Math.min(...boxes.map((b) => b.y)) - 28;
   const right = Math.max(...boxes.map((b) => b.x + b.width)) + 28;
@@ -26,14 +36,16 @@ export function bounds(nodes: GraphNode[]) {
 function Preview({
   value,
   sequence,
-  paper = false
+  paper = false,
+  assetSources
 }: {
   value: Graph;
   sequence: string;
   paper?: boolean;
+  assetSources?: ReadonlyMap<string, string>;
 }) {
   const paint: typeof diagramPaint = paper ? (_channel, color) => color : diagramPaint;
-  const { left, top, width, height } = bounds(value.nodes);
+  const { left, top, width, height } = bounds(value.nodes, value.edges);
   const lookup = new Map(value.nodes.map((node) => [node.id, node]));
   const sortedNodes = [...value.nodes].sort((a, b) => (a.layer ?? 0) - (b.layer ?? 0));
   const needsBrandIcons = value.nodes.some((n) => Boolean(n.brandIcon));
@@ -77,6 +89,7 @@ function Preview({
         const textColor = node.textColor ?? (node.shape === "text" || (node.shape === "frame" && node.fill === "transparent") ? (paper ? "#28313d" : "var(--ink)") : DEFAULT_DIAGRAM_SWATCH.textColor);
         const fontSize = node.fontSize ?? DEFAULT_DIAGRAM_FONT_SIZE;
         const dashArray = node.borderStyle === "dashed" || node.shape === "frame" ? "6 4" : undefined;
+        const imageSource = node.assetId ? assetSources?.get(node.assetId) : undefined;
 
         if (node.shape === "line") {
           const cx = w / 2;
@@ -248,7 +261,10 @@ function Preview({
                 )}
               </g>
             )}
-            {node.label && (
+            {imageSource && (
+              <image href={imageSource} x={4} y={4} width={Math.max(1, w - 8)} height={Math.max(1, h - 8)} />
+            )}
+            {!imageSource && node.label && (
               <text
                 x={node.shape === "frame" ? 14 : textX}
                 y={baseTextY}

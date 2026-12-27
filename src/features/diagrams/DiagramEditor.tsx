@@ -57,6 +57,7 @@ import type { Awareness } from "y-protocols/awareness";
 import { diagram, randomId, setDiagramTitle, setEdge, setNode } from "../../../shared/diagrams";
 import {
   graph,
+  SHAPE_KINDS,
   type GraphEdge,
   type GraphNode,
   type ShapeKind
@@ -75,7 +76,10 @@ import {
   type PencilSettings
 } from "./DiagramToolbar";
 import { diagramPaint } from "./diagramPaint";
-import Preview, { bounds } from "./Preview";
+import { downloadFile, exportFilename } from "../../lib/download";
+import { readDocumentAsset } from "../../lib/api";
+import { rasterizePng } from "../../lib/exportImage";
+import { drawingBox, drawingLine } from "./drawingGeometry";
 import { ShapeNode, type ShapeFlowNode, type ShapeNodeData } from "./ShapeNode";
 import SmartEdge, { type ConnectedEdge } from "./SmartEdge";
 import {
@@ -117,15 +121,6 @@ function retainArray<T>(previous: T[], next: T[]): T[] {
   return previous.length === next.length && next.every((item, index) => item === previous[index]) ? previous : next;
 }
 
-
-function saveFile(blob: Blob, name: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1500);
-}
 
 function LiveConnectionLine({
   fromX,
@@ -201,8 +196,42 @@ type DrawingGesture = {
   flowPoints?: { x: number; y: number }[];
   screenPoints?: { x: number; y: number }[];
   sourceNodeId?: string;
-  targetNodeId?: string;
+  rawStart: { x: number; y: number };
+  rawEnd: { x: number; y: number };
 };
+
+function DrawingPreview({ gesture, zoom }: { gesture: DrawingGesture; zoom: number }) {
+  const toScreen = (point: { x: number; y: number }) => ({
+    x: gesture.screenStart.x + (point.x - gesture.rawStart.x) * zoom,
+    y: gesture.screenStart.y + (point.y - gesture.rawStart.y) * zoom
+  });
+  if (gesture.tool === "arrow" || gesture.tool === "line") {
+    const start = toScreen(gesture.flowStart);
+    const snapped = drawingLine(gesture.flowStart, gesture.flowEnd, gesture.constrain);
+    const end = toScreen(gesture.tool === "arrow" && gesture.sourceNodeId ? gesture.rawEnd : snapped.end);
+    const angle = Math.atan2(end.y - start.y, end.x - start.x) * 180 / Math.PI;
+    return (
+      <svg width="100%" height="100%">
+        <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke="var(--accent)" strokeWidth={2} strokeDasharray="6 4" />
+        {gesture.tool === "arrow" && (
+          <path d="M 0 0 L -10 -5 L -10 5 Z" transform={`translate(${end.x} ${end.y}) rotate(${angle})`} fill="var(--accent)" />
+        )}
+      </svg>
+    );
+  }
+  const box = drawingBox(gesture.flowStart, gesture.flowEnd, gesture.tool === "diamond" || gesture.constrain);
+  const { x, y } = toScreen(box);
+  return (
+    <div
+      className={`diagram-ghost-box shape-${gesture.tool}`}
+      style={{ left: x, top: y, width: box.width * zoom, height: box.height * zoom }}
+    >
+      {box.width * zoom > 30 && box.height * zoom > 20 && (
+        <span className="diagram-ghost-dims">{Math.round(box.width)} × {Math.round(box.height)}</span>
+      )}
+    </div>
+  );
+}
 
 export default function DiagramEditor(props: {
   doc: Doc;
@@ -253,7 +282,6 @@ function DiagramWorkspace({
   const workspaceRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   useCanvasWheel(stageRef);
-  const exportPreviewRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -262,8 +290,12 @@ function DiagramWorkspace({
 
   const [tool, setTool] = useState<DiagramTool>(editable ? "select" : "hand");
   const [spacePanning, setSpacePanning] = useState(false);
+  const shiftTap = useRef(false);
   useEffect(() => {
-    const release = () => setSpacePanning(false);
+    const release = () => {
+      shiftTap.current = false;
+      setSpacePanning(false);
+    };
     const onKeyUp = (event: KeyboardEvent) => { if (event.code === "Space") release(); };
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", release);
@@ -321,6 +353,30 @@ function DiagramWorkspace({
   >([]);
 
   const gestureRef = useRef<DrawingGesture | null>(null);
+  const previewFrame = useRef<number | null>(null);
+  const cancelDrawing = useCallback((pointerId?: number) => {
+    const gesture = gestureRef.current;
+    if (!gesture || (pointerId !== undefined && gesture.pointerId !== pointerId)) return;
+    gestureRef.current = null;
+    if (previewFrame.current !== null) {
+      cancelAnimationFrame(previewFrame.current);
+      previewFrame.current = null;
+    }
+    const stage = stageRef.current;
+    if (stage?.hasPointerCapture(gesture.pointerId)) stage.releasePointerCapture(gesture.pointerId);
+    setPreviewGesture(null);
+    setHoverTargetNodeId(null);
+  }, []);
+
+  useEffect(() => {
+    const abort = () => cancelDrawing();
+    window.addEventListener("blur", abort);
+    return () => {
+      window.removeEventListener("blur", abort);
+      if (previewFrame.current !== null) cancelAnimationFrame(previewFrame.current);
+    };
+  }, [cancelDrawing]);
+
   const handleDragRef = useRef<{ nodeId: string; handleId: string | null } | null>(null);
   const didConnectRef = useRef(false);
   const movingIdsRef = useRef(new Set<string>());
@@ -640,10 +696,22 @@ function DiagramWorkspace({
     setSelectedEdgeId(null);
     setSelectedNodeIds(nodeId ? [nodeId] : []);
     setInspectorDismissed(false);
-    setNodes((items) =>
-      items.map((n) => ({ ...n, selected: nodeId ? n.id === nodeId : false }))
-    );
+    setNodes((items) => items.map((node) => {
+      const selected = node.id === nodeId;
+      return Boolean(node.selected) === selected ? node : { ...node, selected };
+    }));
     setEdges((items) => items.map((e) => ({ ...e, selected: false })));
+  }, []);
+
+  const selectSingleEdge = useCallback((id: string) => {
+    setSelectedNodeIds([]);
+    setSelectedEdgeId(id);
+    setInspectorDismissed(false);
+    setNodes((items) => items.map((node) => node.selected ? { ...node, selected: false } : node));
+    setEdges((items) => items.map((edge) => {
+      const selected = edge.id === id;
+      return Boolean(edge.selected) === selected ? edge : { ...edge, selected };
+    }));
   }, []);
 
   const createShape = useCallback(
@@ -672,8 +740,8 @@ function DiagramWorkspace({
         return null;
       }
       const defaults = defaultNodeDimensions(shape);
-      const width = Math.max(4, Math.round(opts?.width ?? defaults.width));
-      const height = Math.max(4, Math.round(opts?.height ?? defaults.height));
+      const width = Math.min(2400, Math.max(4, Math.round(opts?.width ?? defaults.width)));
+      const height = Math.min(2400, Math.max(4, Math.round(opts?.height ?? defaults.height)));
       const newId = randomId();
       const maxLayer = value.nodes.reduce((m, n) => Math.max(m, n.layer ?? 0), 0);
       const fields: Record<string, unknown> = {
@@ -715,17 +783,19 @@ function DiagramWorkspace({
     createShape(
       "rounded",
       {
-        x: center.x - defaults.width / 2 + Math.round((Math.random() - 0.5) * 40),
-        y: center.y - defaults.height / 2 + Math.round((Math.random() - 0.5) * 40)
+        x: center.x - defaults.width / 2,
+        y: center.y - defaults.height / 2
       },
       { brandIcon: icon.slug, label: icon.name }
     );
     setTool("select");
   }, [createShape, reactFlow]);
   const handleSelectTool = useCallback((next: DiagramTool) => {
+    cancelDrawing();
     setTool(next);
     setMenuOpen(null);
-  }, []);
+    workspaceRef.current?.focus({ preventScroll: true });
+  }, [cancelDrawing]);
   const closeInspector = useCallback(() => setInspectorDismissed(true), []);
 
   const patchNode = useCallback(
@@ -972,7 +1042,9 @@ function DiagramWorkspace({
   );
 
   const onStagePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!editable || !isDrawingTool || e.button !== 0 || !e.isPrimary) return;
+    shiftTap.current = false;
+    if (e.pointerType === "touch" && !e.isPrimary) cancelDrawing();
+    if (!editable || !isDrawingTool || gestureRef.current || e.button !== 0 || !e.isPrimary) return;
     const target = e.target as HTMLElement | null;
     if (
       !target?.closest(".react-flow") ||
@@ -1001,6 +1073,8 @@ function DiagramWorkspace({
     const gesture: DrawingGesture = {
       pointerId: e.pointerId,
       tool,
+      rawStart: rawFlow,
+      rawEnd: rawFlow,
       flowStart: flowPt,
       flowEnd: flowPt,
       screenStart: screenPt,
@@ -1011,6 +1085,7 @@ function DiagramWorkspace({
     };
     e.preventDefault();
     e.stopPropagation();
+    workspaceRef.current?.focus({ preventScroll: true });
     gestureRef.current = gesture;
     setPreviewGesture(gesture);
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -1036,43 +1111,44 @@ function DiagramWorkspace({
     if (!gesture || gesture.pointerId !== e.pointerId || !stageBounds) return;
     e.preventDefault();
     e.stopPropagation();
-    const rawFlow = reactFlow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-    const flowPt = gesture.tool === "pencil" ? rawFlow : snapFlow(rawFlow);
-    const screenPt = { x: e.clientX - stageBounds.left, y: e.clientY - stageBounds.top };
-
-    if (gesture.tool === "arrow" && gesture.sourceNodeId) {
-      const hovered = findConnectableNodeAtPoint(value.nodes, rawFlow, gesture.sourceNodeId);
-      setHoverTargetNodeId(hovered?.id ?? null);
+    sampleGesture(gesture, e, stageBounds);
+    if (previewFrame.current === null) {
+      previewFrame.current = requestAnimationFrame(() => {
+        previewFrame.current = null;
+        const current = gestureRef.current;
+        if (!current) return;
+        if (current.tool === "arrow" && current.sourceNodeId) {
+          const hovered = findConnectableNodeAtPoint(value.nodes, current.rawEnd, current.sourceNodeId);
+          setHoverTargetNodeId(hovered?.id ?? null);
+        }
+        setPreviewGesture({ ...current, screenPoints: current.screenPoints?.slice() });
+      });
     }
-
-    const next: DrawingGesture = {
-      ...gesture,
-      flowEnd: flowPt,
-      screenEnd: screenPt,
-      constrain: e.shiftKey
-    };
-    if (gesture.tool === "pencil") {
-      const last = gesture.screenPoints?.at(-1);
-      if (!last || Math.hypot(screenPt.x - last.x, screenPt.y - last.y) >= 2) {
-        next.flowPoints = [...(gesture.flowPoints ?? [gesture.flowStart]), flowPt];
-        next.screenPoints = [...(gesture.screenPoints ?? [gesture.screenStart]), screenPt];
-      }
-    }
-    gestureRef.current = next;
-    setPreviewGesture(next);
   };
+
+  function sampleGesture(gesture: DrawingGesture, e: ReactPointerEvent<HTMLDivElement>, bounds: DOMRect) {
+    const raw = reactFlow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+    const screenPoint = { x: e.clientX - bounds.left, y: e.clientY - bounds.top };
+    gesture.rawEnd = raw;
+    gesture.flowEnd = gesture.tool === "pencil" ? raw : snapFlow(raw);
+    gesture.screenEnd = screenPoint;
+    gesture.constrain = e.shiftKey;
+    const last = gesture.screenPoints?.at(-1);
+    if (last && Math.hypot(screenPoint.x - last.x, screenPoint.y - last.y) >= 2) {
+      gesture.flowPoints?.push(raw);
+      gesture.screenPoints?.push(screenPoint);
+    }
+  }
 
   const onStagePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
     const gesture = gestureRef.current;
     if (!gesture || gesture.pointerId !== e.pointerId) return;
     e.preventDefault();
     e.stopPropagation();
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
-    gestureRef.current = null;
-    setPreviewGesture(null);
-    setHoverTargetNodeId(null);
+    const stageBounds = stageRef.current?.getBoundingClientRect();
+    if (stageBounds) sampleGesture(gesture, e, stageBounds);
+    cancelDrawing(e.pointerId);
+    if (!editable) return;
 
     const dist = Math.hypot(
       gesture.screenEnd.x - gesture.screenStart.x,
@@ -1130,10 +1206,10 @@ function DiagramWorkspace({
       const sourceNode = gesture.sourceNodeId
         ? value.nodes.find((n) => n.id === gesture.sourceNodeId)
         : undefined;
-      const targetNode = findConnectableNodeAtPoint(value.nodes, gesture.flowEnd, gesture.sourceNodeId);
+      const targetNode = findConnectableNodeAtPoint(value.nodes, gesture.rawEnd, gesture.sourceNodeId);
       if (sourceNode && targetNode && value.edges.length < 300) {
-        const sourceHandle = pickNearestHandle(sourceNode, gesture.flowStart, false);
-        const targetHandle = pickNearestHandle(targetNode, gesture.flowEnd, true);
+        const sourceHandle = pickNearestHandle(sourceNode, gesture.rawStart, false);
+        const targetHandle = pickNearestHandle(targetNode, gesture.rawEnd, true);
         const separated = separateParallelEdge(sourceNode, targetNode, value.edges);
         const newEdgeId = randomId();
         tx(() =>
@@ -1147,9 +1223,7 @@ function DiagramWorkspace({
             ...(separated.waypoints ? { waypoints: separated.waypoints } : {})
           })
         );
-        setSelectedNodeIds([]);
-        setSelectedEdgeId(newEdgeId);
-        setInspectorDismissed(false);
+        selectSingleEdge(newEdgeId);
         setTool("select");
         return;
       }
@@ -1165,20 +1239,12 @@ function DiagramWorkspace({
           { width: defaults.width, height: defaults.height, lineAngle: 0, lineArrow: arrowType }
         );
       } else {
-        const dx = gesture.flowEnd.x - gesture.flowStart.x;
-        const dy = gesture.flowEnd.y - gesture.flowStart.y;
-        const length = Math.max(32, Math.hypot(dx, dy));
-        const rawAngle = Math.atan2(dy, dx);
-        const angle =
-          ((gesture.constrain ? Math.round(rawAngle / (Math.PI / 4)) * (Math.PI / 4) : rawAngle) *
-            180) /
-          Math.PI;
-        const cx = (gesture.flowStart.x + gesture.flowEnd.x) / 2;
-        const cy = (gesture.flowStart.y + gesture.flowEnd.y) / 2;
+        const start = gesture.flowStart;
+        const { length, angle, end } = drawingLine(start, gesture.flowEnd, gesture.constrain);
         createShape(
           "line",
-          { x: cx - length / 2, y: cy - 14 },
-          { width: length, height: 28, lineAngle: angle, lineArrow: arrowType }
+          { x: (start.x + end.x - length) / 2, y: (start.y + end.y) / 2 - 14 },
+          { width: length, height: 28, lineAngle: angle * 180 / Math.PI, lineArrow: arrowType }
         );
       }
       setTool("select");
@@ -1193,16 +1259,8 @@ function DiagramWorkspace({
         y: gesture.flowStart.y - defaults.height / 2
       });
     } else {
-      let width = Math.max(32, Math.abs(gesture.flowEnd.x - gesture.flowStart.x));
-      let height = Math.max(24, Math.abs(gesture.flowEnd.y - gesture.flowStart.y));
-      if (shape === "diamond" || gesture.constrain) {
-        const side = Math.max(width, height);
-        width = side;
-        height = side;
-      }
-      const x = Math.min(gesture.flowStart.x, gesture.flowEnd.x);
-      const y = Math.min(gesture.flowStart.y, gesture.flowEnd.y);
-      createShape(shape, { x, y }, { width, height });
+      const box = drawingBox(gesture.flowStart, gesture.flowEnd, shape === "diamond" || gesture.constrain);
+      createShape(shape, box, box);
     }
     setTool("select");
   };
@@ -1240,7 +1298,7 @@ function DiagramWorkspace({
       return;
     }
     const shape = e.dataTransfer.getData("application/writerflow-shape") as ShapeKind;
-    if (!shape) return;
+    if (!SHAPE_KINDS.includes(shape)) return;
     e.preventDefault();
     const raw = reactFlow.screenToFlowPosition({ x: e.clientX, y: e.clientY });
     const pt = snapFlow(raw);
@@ -1251,37 +1309,26 @@ function DiagramWorkspace({
 
   const exportImage = async (format: "svg" | "png" | "clipboard") => {
     setError("");
-    const element = exportPreviewRef.current?.querySelector("svg")?.cloneNode(true);
-    if (!(element instanceof SVGElement)) return setError("Export preview unavailable.");
-    const box = bounds(value.nodes);
-    element.setAttribute("width", String(box.width));
-    element.setAttribute("height", String(box.height));
-    const svg = new Blob([new XMLSerializer().serializeToString(element)], {
-      type: "image/svg+xml"
-    });
-    if (format === "svg") return saveFile(svg, "diagram.svg");
-    const url = URL.createObjectURL(svg);
+    const svg = import("./exportDiagram").then(({ exportDiagramSvg }) =>
+      exportDiagramSvg(value, documentId && getToken
+        ? (assetId) => readDocumentAsset(documentId, assetId, getToken())
+        : undefined)
+    );
     try {
-      const image = new Image();
-      image.src = url;
-      await image.decode();
-      const factor = Math.min(2, 4096 / Math.max(box.width, box.height));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.max(1, Math.round(box.width * factor));
-      canvas.height = Math.max(1, Math.round(box.height * factor));
-      canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
-      const png = await new Promise<Blob>((resolve, reject) =>
-        canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("PNG failed."))))
-      );
-      if (format === "clipboard") {
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      if (format === "svg") {
+        downloadFile(await svg, exportFilename(diagramTitle, "svg"));
       } else {
-        saveFile(png, "diagram.png");
+        const png = svg.then((source) => rasterizePng(source, 4096, 2));
+        if (format === "clipboard") {
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+        } else {
+          downloadFile(await png, exportFilename(diagramTitle, "png"));
+        }
       }
     } catch {
-      setError("Could not export PNG. Try downloading SVG instead.");
-    } finally {
-      URL.revokeObjectURL(url);
+      setError(format === "clipboard"
+        ? "Could not copy the diagram. Try downloading it as PNG."
+        : "Could not export the diagram. Check that its images have loaded and try again.");
     }
   };
 
@@ -1356,17 +1403,20 @@ function DiagramWorkspace({
       aria-label="Diagram workspace"
       tabIndex={-1}
       onKeyDown={(e) => {
+        if (e.key !== "Shift") shiftTap.current = false;
         const target = e.target as HTMLElement;
         if (e.nativeEvent.isComposing || target.isContentEditable || target.closest("input, select, textarea, [role='textbox']")) return;
 
-        if (e.code === "Space" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (e.code === "Space" && !e.ctrlKey && !e.metaKey && !e.altKey &&
+            !target.closest("button, a[href], [role=button]")) {
           e.preventDefault();
-          setSpacePanning(true);
+          if (!e.repeat && !gestureRef.current) setSpacePanning(true);
           return;
         }
         if (e.key === "Escape") {
           e.preventDefault();
-          if (editingNodeId) setEditingNodeId(null);
+          if (gestureRef.current) cancelDrawing();
+          else if (editingNodeId) setEditingNodeId(null);
           else if (menuOpen) setMenuOpen(null);
           else if (tool !== "select") setTool("select");
           else if (selectedNodeIds.length || selectedEdgeId) {
@@ -1376,6 +1426,7 @@ function DiagramWorkspace({
           }
           return;
         }
+        if (e.key === "Enter" && target.closest("button, a[href], [role=button]")) return;
         if (e.key === "Enter" && editable && selectedNodeIds.length === 1 && !editingNodeId) {
           e.preventDefault();
           setEditingNodeId(selectedNodeIds[0]!);
@@ -1391,15 +1442,21 @@ function DiagramWorkspace({
         const key = e.key.toLowerCase();
 
         if (!mod && !e.altKey) {
-          if (e.key === "Shift" && (selectedNodeIds.length > 0 || selectedEdgeId)) {
+          if (e.key === "Shift") {
+            const drawing = gestureRef.current;
+            if (drawing) {
+              drawing.constrain = true;
+              setPreviewGesture({ ...drawing });
+              return;
+            }
+            shiftTap.current = !e.repeat && !gestureRef.current && !selectedNodeIds.length &&
+              !selectedEdgeId && (tool === "select" || tool === "hand");
             return;
           }
-          const shortcutTool = TOOL_SHORTCUTS.get(
-            e.key === "Shift" ? "shift" : e.shiftKey ? `shift+${key}` : key
-          );
+          const shortcutTool = !e.shiftKey ? TOOL_SHORTCUTS.get(key) : undefined;
           if (shortcutTool && (editable || shortcutTool === "hand" || shortcutTool === "select")) {
             e.preventDefault();
-            setTool(shortcutTool);
+            handleSelectTool(shortcutTool);
             return;
           }
         }
@@ -1420,7 +1477,8 @@ function DiagramWorkspace({
           const allIds = value.nodes.map((n) => n.id);
           setSelectedNodeIds(allIds);
           setSelectedEdgeId(null);
-          setNodes((items) => items.map((n) => ({ ...n, selected: true })));
+          setNodes((items) => items.map((n) => n.selected ? n : { ...n, selected: true }));
+          setEdges((items) => items.map((edge) => edge.selected ? { ...edge, selected: false } : edge));
         } else if (key === "c" && selectedNodeIds.length) {
           e.preventDefault();
           const idSet = new Set(selectedNodeIds);
@@ -1460,13 +1518,17 @@ function DiagramWorkspace({
         }
       }}
       onKeyUp={(e) => {
+        if (e.key === "Shift" && gestureRef.current) {
+          gestureRef.current.constrain = false;
+          setPreviewGesture({ ...gestureRef.current });
+        }
+        if (e.key === "Shift" && shiftTap.current) {
+          shiftTap.current = false;
+          handleSelectTool(tool === "hand" ? "select" : "hand");
+        }
         if (e.code === "Space") setSpacePanning(false);
       }}
     >
-      <div ref={exportPreviewRef} hidden>
-        <Preview value={value} sequence="export" paper />
-      </div>
-
       <header className="diagram-topbar">
         <div className="diagram-topbar-left">
           <button type="button" className="diagram-back-btn" aria-label="Back to document" onClick={close}>
@@ -1637,9 +1699,9 @@ function DiagramWorkspace({
                   role="menuitem"
                   onClick={() => {
                     setMenuOpen(null);
-                    saveFile(
+                    downloadFile(
                       new Blob([JSON.stringify(value, null, 2)], { type: "application/json" }),
-                      "diagram.json"
+                      exportFilename(diagramTitle, "json")
                     );
                   }}
                 >
@@ -1684,6 +1746,8 @@ function DiagramWorkspace({
         onPointerDownCapture={onStagePointerDown}
         onPointerMove={onStagePointerMove}
         onPointerUpCapture={onStagePointerUp}
+        onPointerCancelCapture={(e) => cancelDrawing(e.pointerId)}
+        onLostPointerCapture={(e) => cancelDrawing(e.pointerId)}
         onDragOver={onDragOverCanvas}
         onDrop={onDropCanvas}
       >
@@ -1713,32 +1777,20 @@ function DiagramWorkspace({
           minZoom={CANVAS_MIN_ZOOM}
           maxZoom={CANVAS_MAX_ZOOM}
           nodesDraggable={editable && tool === "select" && !spacePanning}
-          nodesConnectable={editable}
-          elementsSelectable={tool === "select" || tool === "hand"}
-          deleteKeyCode={editable && !editingNodeId ? ["Backspace", "Delete"] : null}
+          nodesConnectable={editable && tool === "select" && !spacePanning}
+          elementsSelectable={tool === "select" && !spacePanning}
+          deleteKeyCode={editable && tool === "select" && !spacePanning && !editingNodeId
+            ? ["Backspace", "Delete"] : null}
           snapToGrid={false}
           connectionMode={ConnectionMode.Loose}
           connectionRadius={24}
           reconnectRadius={20}
           connectionLineComponent={LiveConnectionLine}
           onSelectionChange={handleSelectionChange}
-          onNodeClick={(_event, clicked) => {
-            setSelectedEdgeId(null);
-            setSelectedNodeIds((prev) =>
-              prev.includes(clicked.id) ? prev : [clicked.id]
-            );
-            setInspectorDismissed(false);
-          }}
-          onEdgeClick={(_event, clickedEdge) => {
-            setSelectedNodeIds([]);
-            setSelectedEdgeId(clickedEdge.id);
-            setInspectorDismissed(false);
-          }}
           onPaneClick={() => {
             setMenuOpen(null);
             setEditingNodeId(null);
-            setSelectedNodeIds([]);
-            setSelectedEdgeId(null);
+            if (tool === "select" && !spacePanning) selectSingleNode(null);
           }}
           onConnectStart={(_event, params) => {
             didConnectRef.current = false;
@@ -1772,9 +1824,7 @@ function DiagramWorkspace({
                 ...(separated.waypoints ? { waypoints: separated.waypoints } : {})
               })
             );
-            setSelectedNodeIds([]);
-            setSelectedEdgeId(newId);
-            setInspectorDismissed(false);
+            selectSingleEdge(newId);
           }}
           onConnectEnd={(event) => {
             const drag = handleDragRef.current;
@@ -1808,9 +1858,7 @@ function DiagramWorkspace({
                 ...(separated.waypoints ? { waypoints: separated.waypoints } : {})
               })
             );
-            setSelectedNodeIds([]);
-            setSelectedEdgeId(newId);
-            setInspectorDismissed(false);
+            selectSingleEdge(newId);
           }}
           onReconnect={(oldEdge, connection) => {
             if (!editable) return;
@@ -1852,7 +1900,7 @@ function DiagramWorkspace({
             <Panel position="top-center" className="diagram-empty-hint">
               <span>
                 {editable
-                  ? "Pick a shape below and click or drag on the canvas to draw"
+                  ? "Choose a shape, then click to place it or drag to size it."
                   : "This diagram has no shapes yet"}
               </span>
               {editable && (
@@ -1967,59 +2015,8 @@ function DiagramWorkspace({
                   }
                 />
               </svg>
-            ) : previewGesture.tool === "arrow" || previewGesture.tool === "line" ? (
-              <svg width="100%" height="100%">
-                <line
-                  x1={previewGesture.screenStart.x}
-                  y1={previewGesture.screenStart.y}
-                  x2={previewGesture.screenEnd.x}
-                  y2={previewGesture.screenEnd.y}
-                  stroke="var(--accent)"
-                  strokeWidth={2}
-                  strokeDasharray="6 4"
-                />
-                {previewGesture.tool === "arrow" &&
-                  Math.hypot(
-                    previewGesture.screenEnd.x - previewGesture.screenStart.x,
-                    previewGesture.screenEnd.y - previewGesture.screenStart.y
-                  ) > 6 && (
-                    <polygon
-                      points="0,0 -10,-5 -10,5"
-                      transform={`translate(${previewGesture.screenEnd.x} ${previewGesture.screenEnd.y}) rotate(${
-                        (Math.atan2(
-                          previewGesture.screenEnd.y - previewGesture.screenStart.y,
-                          previewGesture.screenEnd.x - previewGesture.screenStart.x
-                        ) *
-                          180) /
-                        Math.PI
-                      })`}
-                      fill="var(--accent)"
-                    />
-                  )}
-              </svg>
             ) : (
-              (() => {
-                const rawW = Math.abs(previewGesture.screenEnd.x - previewGesture.screenStart.x);
-                const rawH = Math.abs(previewGesture.screenEnd.y - previewGesture.screenStart.y);
-                const isSquare = previewGesture.tool === "diamond" || previewGesture.constrain;
-                const w = isSquare ? Math.max(rawW, rawH) : rawW;
-                const h = isSquare ? Math.max(rawW, rawH) : rawH;
-                const left = Math.min(previewGesture.screenStart.x, previewGesture.screenEnd.x);
-                const top = Math.min(previewGesture.screenStart.y, previewGesture.screenEnd.y);
-                return (
-                  <div
-                    className={`diagram-ghost-box shape-${previewGesture.tool}`}
-                    style={{ left, top, width: Math.max(8, w), height: Math.max(8, h) }}
-                  >
-                    {w > 30 && h > 20 && (
-                      <span className="diagram-ghost-dims">
-                        {Math.round(Math.abs(previewGesture.flowEnd.x - previewGesture.flowStart.x))} ×{" "}
-                        {Math.round(Math.abs(previewGesture.flowEnd.y - previewGesture.flowStart.y))}
-                      </span>
-                    )}
-                  </div>
-                );
-              })()
+              <DrawingPreview gesture={previewGesture} zoom={reactFlow.getZoom()} />
             )}
           </div>
         )}

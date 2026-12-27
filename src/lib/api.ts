@@ -43,3 +43,12 @@ export async function request<T>(
 
 export const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : "Something went wrong. Please try again.";
+
+export async function readDocumentAsset(documentId: string, assetId: string, token: string) {
+  const response = await fetch(
+    `/api/documents/${encodeURIComponent(documentId)}/assets/${encodeURIComponent(assetId)}`,
+    { headers: { Authorization: `Bearer ${token}` } }
+  );
+  if (!response.ok) throw Error("An image could not be loaded. Reopen the document and try again.");
+  return response.blob();
+}
