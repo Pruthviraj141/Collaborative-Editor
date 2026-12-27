@@ -21,10 +21,11 @@ function socketClient(stub: DurableObjectStub, doc: Y.Doc, room: string, role: "
           if (!response.webSocket) throw Error("Room did not upgrade");
           this.socket = response.webSocket;
           if (this.readyState === 3) { this.socket.close(1000); return; }
+          this.socket.binaryType = "arraybuffer";
           this.socket.accept();
-          this.socket.addEventListener("message", (event) =>
-            this.dispatchEvent(new MessageEvent("message", { data: event.data }))
-          );
+          this.socket.addEventListener("message", (event) => {
+            this.dispatchEvent(new MessageEvent("message", { data: event.data }));
+          });
           this.socket.addEventListener("close", (event) => {
             this.readyState = 3;
             this.dispatchEvent(new CloseEvent("close", { code: event.code, reason: event.reason }));
