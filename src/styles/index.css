@@ -2016,7 +2016,7 @@ h2 {
   resize: none;
   outline: none;
   overflow: hidden;
-  caret-color: var(--accent);
+  caret-color: currentColor;
 }
 
 .diagram-node-shell.is-editing.shape-text .diagram-shape-body {

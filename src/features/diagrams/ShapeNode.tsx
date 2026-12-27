@@ -32,7 +32,7 @@ import {
 import type { GraphNode, ShapeKind } from "../../../shared/graph";
 import { DEFAULT_DIAGRAM_SWATCH } from "../../../shared/diagramColors";
 import { BrandIcon } from "./BrandIcon";
-import { diagramPaint } from "./diagramPaint";
+import { diagramLabelPaint, diagramPaint } from "./diagramPaint";
 import {
   connectionPointCount,
   connectionPointsFor,
@@ -304,10 +304,10 @@ export const ShapeNode = memo(function ShapeNode({
         : shape === "frame"
           ? `${data.radius ?? 10}px`
           : `${data.radius ?? 6}px`;
-  const textColor =
-    data.textColor || (shape !== "text" && (shape !== "frame" || data.fill !== "transparent"))
-      ? diagramPaint("text", data.textColor ?? DEFAULT_DIAGRAM_SWATCH.textColor)
-      : "var(--ink)";
+  const textColor = diagramLabelPaint(
+    data.textColor ?? (fill === "transparent" ? undefined : DEFAULT_DIAGRAM_SWATCH.textColor),
+    fill
+  );
   const fontSize = data.fontSize ?? DEFAULT_DIAGRAM_FONT_SIZE;
   const fontWeight = data.fontWeight ?? (shape === "frame" ? 600 : 500);
   const align = data.align ?? (shape === "frame" ? "left" : "center");

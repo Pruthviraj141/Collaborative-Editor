@@ -3,7 +3,7 @@ import { memo, useEffect, useState } from "react";
 import type { Graph, GraphEdge, GraphNode } from "../../../shared/graph";
 import { DEFAULT_DIAGRAM_SWATCH } from "../../../shared/diagramColors";
 import { getCachedBrandIcon, loadIconCatalog } from "./BrandIcon";
-import { diagramPaint } from "./diagramPaint";
+import { diagramLabelPaint, diagramPaint } from "./diagramPaint";
 import type { ArchitectureIcon } from "./iconCatalog";
 import {
   buildEdgeGeometry,
@@ -86,7 +86,13 @@ function Preview({
           node.shape === "text" || node.shape === "freehand" || node.shape === "line"
             ? "none"
             : paint(node.shape === "frame" ? "frame" : "fill", node.fill ?? DEFAULT_DIAGRAM_SWATCH.fill);
-        const textColor = node.textColor ?? (node.shape === "text" || (node.shape === "frame" && node.fill === "transparent") ? (paper ? "#28313d" : "var(--ink)") : DEFAULT_DIAGRAM_SWATCH.textColor);
+        const textColor = diagramLabelPaint(
+          node.textColor ?? (fill === "none" || fill === "transparent" ? undefined : DEFAULT_DIAGRAM_SWATCH.textColor),
+          fill,
+          paper ? "#f7f9f8" : "#f8f8f5",
+          node.shape === "frame" ? 0.45 : 1,
+          paper
+        );
         const fontSize = node.fontSize ?? DEFAULT_DIAGRAM_FONT_SIZE;
         const dashArray = node.borderStyle === "dashed" || node.shape === "frame" ? "6 4" : undefined;
         const imageSource = node.assetId ? assetSources?.get(node.assetId) : undefined;
@@ -268,7 +274,7 @@ function Preview({
               <text
                 x={node.shape === "frame" ? 14 : textX}
                 y={baseTextY}
-                fill={textColor}
+                style={{ fill: textColor }}
                 textAnchor={node.shape === "frame" ? "start" : anchor}
                 dominantBaseline="middle"
                 fontSize={fontSize}
