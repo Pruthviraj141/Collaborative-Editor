@@ -1,18 +1,15 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   ArrowRight,
   Box,
   Check,
-  Database,
   Eye,
   EyeOff,
   FileText,
   GitBranch,
   Link2,
-  Mic,
   MousePointer2,
-  PenTool,
   Zap
 } from "lucide-react";
 import { BrandMark } from "./WorkspaceStatus";
@@ -46,154 +43,141 @@ function generateQuickCredentials(): { username: string; password: string } {
   return { username: `wf_${tag}`, password };
 }
 
-type PreviewTab = "spec" | "diagram" | "voice";
+function HeroDiorama() {
+  const stageRef = useRef<HTMLDivElement>(null);
 
-function WorkspacePreview() {
-  const [tab, setTab] = useState<PreviewTab>("spec");
+  function handlePointerMove(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerType !== "mouse" || !stageRef.current) return;
+    const rect = stageRef.current.getBoundingClientRect();
+    const nx = (event.clientX - rect.left) / Math.max(1, rect.width) - 0.5;
+    const ny = (event.clientY - rect.top) / Math.max(1, rect.height) - 0.5;
+    stageRef.current.style.setProperty("--px", nx.toFixed(3));
+    stageRef.current.style.setProperty("--py", ny.toFixed(3));
+  }
+
+  function handlePointerLeave() {
+    if (!stageRef.current) return;
+    stageRef.current.style.setProperty("--px", "0");
+    stageRef.current.style.setProperty("--py", "0");
+  }
 
   return (
-    <div className="wf-stage" aria-label="Interactive workspace preview">
-      <div className="wf-stage-chrome">
-        <div className="wf-stage-dots" aria-hidden="true">
+    <div
+      ref={stageRef}
+      className="wf-diorama"
+      aria-hidden="true"
+      onPointerMove={handlePointerMove}
+      onPointerLeave={handlePointerLeave}
+    >
+      {/* Subtle architectural connecting arcs behind cards */}
+      <svg className="wf-diorama-paths" viewBox="0 0 560 360" fill="none">
+        <path
+          className="wf-arc-base"
+          d="M 155 110 C 240 50, 340 55, 415 112"
+        />
+        <path
+          className="wf-arc-draw"
+          d="M 155 110 C 240 50, 340 55, 415 112"
+        />
+        <path
+          className="wf-arc-base"
+          d="M 185 250 C 265 295, 355 290, 420 242"
+        />
+        <path
+          className="wf-arc-draw wf-arc-draw-b"
+          d="M 185 250 C 265 295, 355 290, 420 242"
+        />
+      </svg>
+
+      {/* Layer 1: Floating Mini Voice Pill (top) */}
+      <div className="wf-float wf-float-voice">
+        <span className="wf-voice-dot" />
+        <span className="wf-voice-label">Voice</span>
+        <span className="wf-eq">
           <i />
           <i />
           <i />
-        </div>
-        <div className="wf-stage-tabs" role="tablist" aria-label="Preview views">
-          {(
-            [
-              { id: "spec", label: "Spec", icon: FileText },
-              { id: "diagram", label: "Diagram", icon: PenTool },
-              { id: "voice", label: "Voice", icon: Mic }
-            ] as const
-          ).map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={tab === id}
-              className={tab === id ? "is-active" : ""}
-              onClick={() => setTab(id)}
-            >
-              <Icon size={12} />
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="wf-stage-meta" aria-hidden="true">
-          <span className="wf-live-dot" />
-          <span className="wf-stage-avatars">
-            <b>AR</b>
-            <b>DL</b>
+          <i />
+          <i />
+        </span>
+        <span className="wf-voice-avatars">
+          <b>A</b>
+          <b>D</b>
+        </span>
+      </div>
+
+      {/* Layer 2: Floating Mini Doc Card (left) */}
+      <div className="wf-float wf-float-doc">
+        <div className="wf-mini-head">
+          <span className="wf-mini-title">
+            <FileText size={12} /> Spec
           </span>
+          <span className="wf-mini-saved">
+            <Check size={10} /> Saved
+          </span>
+        </div>
+        <div className="wf-mini-doc-heading">Sync architecture</div>
+        <div className="wf-type-lines">
+          <div className="wf-type-row wf-type-row-1">
+            <span />
+          </div>
+          <div className="wf-type-row wf-type-row-2">
+            <span />
+            <i className="wf-mini-caret" />
+          </div>
+          <div className="wf-type-row wf-type-row-3">
+            <span />
+          </div>
         </div>
       </div>
 
-      <div className="wf-stage-body">
-        {tab === "spec" && (
-          <div className="wf-pane wf-pane-spec">
-            <div className="wf-pane-kicker">
-              <FileText size={13} /> Engineering Spec
-              <span className="wf-saved-chip">
-                <Check size={11} /> Saved
-              </span>
-            </div>
-            <h3>Realtime sync architecture</h3>
-            <p>
-              Updates stream directly over WebSockets into a single SQLite room. Switch to{" "}
-              <button type="button" className="wf-inline-link" onClick={() => setTab("diagram")}>
-                the diagram
-              </button>{" "}
-              without losing the call.
-              <span className="wf-caret" aria-hidden="true" />
-            </p>
-            <div className="wf-inline-diagram" aria-hidden="true">
-              <span>
-                <Box size={13} /> Client
-              </span>
-              <i />
-              <span>
-                <GitBranch size={13} /> Worker
-              </span>
-              <i />
-              <span>
-                <Database size={13} /> Room
-              </span>
-            </div>
-            <div className="wf-cursor wf-cursor-a" aria-hidden="true">
-              <MousePointer2 size={14} fill="currentColor" />
-              <span>Diya</span>
-            </div>
+      {/* Layer 3: Floating Mini Diagram Card (right) */}
+      <div className="wf-float wf-float-diagram">
+        <div className="wf-mini-head">
+          <span className="wf-mini-title">
+            <GitBranch size={12} /> Diagram
+          </span>
+          <span className="wf-mini-tag">Live</span>
+        </div>
+        <div className="wf-mini-canvas">
+          <div className="wf-mini-node wf-mini-node-a">
+            <Box size={11} /> Client
           </div>
-        )}
 
-        {tab === "diagram" && (
-          <div className="wf-pane wf-pane-diagram">
-            <div className="wf-diagram-grid" aria-hidden="true">
-              <div className="wf-node wf-node-a">
-                <Box size={14} />
-                <div>
-                  <strong>Browser</strong>
-                  <small>Yjs + React</small>
-                </div>
-              </div>
-              <svg className="wf-edge-svg" viewBox="0 0 120 40" aria-hidden="true">
-                <path d="M 4 20 L 108 20" />
-                <polygon points="106,14 118,20 106,26" />
-              </svg>
-              <div className="wf-node wf-node-b is-selected">
-                <GitBranch size={14} />
-                <div>
-                  <strong>Edge Room</strong>
-                  <small>Durable Object</small>
-                </div>
-              </div>
-            </div>
-            <div className="wf-stage-caption">
-              <span>Smart Pen converts rough strokes into clean shapes.</span>
-              <span className="wf-mono-chip">Shift · Lock ratio</span>
-            </div>
-          </div>
-        )}
+          <svg className="wf-mini-arrow" viewBox="0 0 80 32" fill="none">
+            <path className="wf-arrow-track" d="M 4 16 C 28 16, 48 16, 69 16" />
+            <path className="wf-arrow-draw" d="M 4 16 C 28 16, 48 16, 69 16" />
+            <polygon className="wf-arrow-head" points="67,10 78,16 67,22" />
+            <circle className="wf-signal-dot" r="3" cx="4" cy="16" />
+          </svg>
 
-        {tab === "voice" && (
-          <div className="wf-pane wf-pane-voice">
-            <div className="wf-voice-header">
-              <div>
-                <strong>Room audio active</strong>
-                <small>Same tab across writing and diagrams</small>
-              </div>
-              <span className="wf-voice-live">
-                <i /> Live
-              </span>
-            </div>
-            <div className="wf-speakers">
-              <div className="wf-speaker is-speaking">
-                <span className="wf-speaker-avatar">AR</span>
-                <div className="wf-speaker-info">
-                  <strong>Aarav</strong>
-                  <small>Speaking</small>
-                </div>
-                <div className="wf-eq" aria-hidden="true">
-                  <i />
-                  <i />
-                  <i />
-                  <i />
-                </div>
-              </div>
-              <div className="wf-speaker">
-                <span className="wf-speaker-avatar is-alt">DL</span>
-                <div className="wf-speaker-info">
-                  <strong>Diya</strong>
-                  <small>Guest link</small>
-                </div>
-                <span className="wf-mono-chip">
-                  <Link2 size={11} /> No login
-                </span>
-              </div>
-            </div>
+          <div className="wf-mini-node wf-mini-node-b">
+            <GitBranch size={11} /> Room
+            <i className="wf-handle wf-handle-tl" />
+            <i className="wf-handle wf-handle-tr" />
+            <i className="wf-handle wf-handle-bl" />
+            <i className="wf-handle wf-handle-br" />
           </div>
-        )}
+        </div>
+      </div>
+
+      {/* Layer 4: Floating Share Link Chip (bottom-left) */}
+      <div className="wf-float wf-float-share">
+        <Link2 size={12} />
+        <span>1 link</span>
+        <i className="wf-share-sep" />
+        <em>No login</em>
+      </div>
+
+      {/* Layer 5: Two Flying Multiplayer Cursors */}
+      <div className="wf-fly-cursor wf-fly-aarav">
+        <MousePointer2 size={15} fill="currentColor" strokeWidth={1.6} />
+        <span>Aarav</span>
+      </div>
+
+      <div className="wf-fly-cursor wf-fly-diya">
+        <MousePointer2 size={15} fill="currentColor" strokeWidth={1.6} />
+        <span>Diya</span>
       </div>
     </div>
   );
@@ -280,42 +264,18 @@ export default function Auth({
       </header>
 
       <section className="auth-story">
-        <div className="auth-intro">
+        <HeroDiorama />
+        <div className="auth-caption">
           <h1>
-            Write together.{" "}
-            <br />
-            Draw the system.
+            Write. Diagram. <span>Talk live.</span>
           </h1>
-          <p className="auth-lead">
-            Documents, Smart Pen architecture diagrams, and team voice inside one shared tab.
-          </p>
-          <div className="auth-meta-row" aria-hidden="true">
-            <span>
-              <FileText size={13} /> Docs
-            </span>
-            <span>
-              <PenTool size={13} /> Diagrams
-            </span>
-            <span>
-              <Mic size={13} /> Live Voice
-            </span>
-            <span>
-              <Link2 size={13} /> Guest Links
-            </span>
-          </div>
         </div>
-        <WorkspacePreview />
       </section>
 
       <section className="auth-form">
         <div className="auth-card">
           <div className="auth-card-head">
             <h2>{create ? "Create your account" : "Sign in to WriterFlow"}</h2>
-            <p>
-              {create
-                ? "Pick a username to start saving documents."
-                : "Enter your workspace or jump straight in."}
-            </p>
           </div>
 
           <div className="auth-choice" role="group" aria-label="Account action">
@@ -422,7 +382,6 @@ export default function Auth({
               {busyMode === "quick" ? "Opening workspace…" : "Quick start in 1 click"}
             </span>
           </button>
-          <p className="auth-quick-note">Creates a private workspace instantly — no signup form.</p>
 
           {!client && <p role="alert">Authentication is not configured.</p>}
           {error && <p role="alert">{error}</p>}
