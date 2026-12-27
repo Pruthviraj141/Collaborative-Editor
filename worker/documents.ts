@@ -1,3 +1,4 @@
+import { limitAction, MAX_UPLOAD_BYTES, readBoundedBody, readBoundedJson } from "./requestLimits";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { AccessToken, RoomServiceClient, TrackSource } from "livekit-server-sdk";
@@ -265,28 +266,9 @@ document.post("/assets", async (c) => {
   const mime = c.req.header("Content-Type") ?? "";
   const suffix = imageTypes.get(mime);
   if (!suffix) throw new HTTPException(415, { message: "Choose a PNG, JPEG, WebP or GIF image." });
-  const limit = 10 * 1024 * 1024;
-  const reader = c.req.raw.body?.getReader();
-  if (!reader) throw new HTTPException(400);
-  const chunks: Uint8Array[] = [];
-  let length = 0;
-  for (;;) {
-    const value = await reader.read();
-    if (value.done) break;
-    length += value.value.byteLength;
-    if (length > limit) {
-      await reader.cancel();
-      throw new HTTPException(413, { message: "Images must be under 10 MB." });
-    }
-    chunks.push(value.value);
-  }
-  if (!length) throw new HTTPException(400);
-  const bytes = new Uint8Array(length);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+  await limitAction(c.env, "upload", user.id);
+  const bytes = await readBoundedBody(c.req.raw, MAX_UPLOAD_BYTES, "Images must be under 10 MB.");
+  if (!bytes.byteLength) return c.json({ error: "Choose an image to upload." }, 400);
   const id = crypto.randomUUID();
   const path = `${c.var.id}/${id}.${suffix}`;
   const db = database(c.env);
@@ -297,7 +279,7 @@ document.post("/assets", async (c) => {
     document_id: c.var.id,
     storage_path: path,
     mime_type: mime,
-    byte_length: length,
+    byte_length: bytes.byteLength,
     created_by: user.id
   });
   if (result.error) {
@@ -410,7 +392,9 @@ document.post("/versions/:version/restore", async (c) => {
 document.post("/ai", async (c) => {
   if (c.var.authorization.role === "viewer" || c.var.authorization.document.archived_at)
     throw new HTTPException(403);
-  return c.json(await generateDiagram(c.env, await c.req.json()));
+  const input = await readBoundedJson(c.req.raw, 16 * 1024);
+  await limitAction(c.env, "ai", c.var.authorization.user.id);
+  return c.json(await generateDiagram(c.env, input));
 });
 
 document.post("/voice", async (c) => {
@@ -419,6 +403,8 @@ document.post("/voice", async (c) => {
   const { LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET } = c.env;
   if (!LIVEKIT_URL || !LIVEKIT_API_KEY || !LIVEKIT_API_SECRET)
     throw new HTTPException(503, { message: "Voice is not configured." });
+  await readBoundedBody(c.req.raw, 1024);
+  await limitAction(c.env, "voice", user.id);
   const displayName =
     typeof user.user_metadata?.display_name === "string"
       ? user.user_metadata.display_name

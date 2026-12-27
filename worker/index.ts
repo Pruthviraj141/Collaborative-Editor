@@ -1,3 +1,4 @@
+import { actionLimits, type LimitedAction } from "./requestLimits";
 import { DurableObject } from "cloudflare:workers";
 import { Hono } from "hono";
 import { Hocuspocus } from "@hocuspocus/server";
@@ -286,6 +287,30 @@ export class DocumentRoom extends DurableObject<Bindings> {
         this.ctx.storage.sql.exec("DELETE FROM share_guests");
         return Response.json({ userIds });
       }
+    }
+    const action = pathname.replace(/^\/action-limit\//, "");
+    if (request.method === "POST" && pathname.startsWith("/action-limit/") &&
+        Object.hasOwn(actionLimits, action)) {
+      const { count, windowMs } = actionLimits[action as LimitedAction];
+      const sql = this.ctx.storage.sql;
+      sql.exec("CREATE TABLE IF NOT EXISTS action_window (id INTEGER PRIMARY KEY, started INTEGER, requests INTEGER)");
+      const now = Date.now();
+      const allowed = this.ctx.storage.transactionSync(() => {
+        const current = sql.exec<{ started: number; requests: number }>(
+          "SELECT started, requests FROM action_window WHERE id = 1"
+        ).toArray()[0];
+        if (!current || now - current.started >= windowMs) {
+          sql.exec("INSERT OR REPLACE INTO action_window VALUES (1, ?, 1)", now);
+        } else if (current.requests >= count) {
+          return Math.ceil((current.started + windowMs - now) / 1000);
+        } else {
+          sql.exec("UPDATE action_window SET requests = requests + 1 WHERE id = 1");
+        }
+        return 0;
+      });
+      return allowed
+        ? new Response(null, { status: 429, headers: { "Retry-After": String(allowed) } })
+        : new Response(null, { status: 204 });
     }
     if (pathname === "/auth-limit" && request.method === "POST") {
       this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS auth_attempts (time INTEGER NOT NULL)");

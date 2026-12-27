@@ -1,3 +1,4 @@
+import { limitAction, readBoundedJson } from "./requestLimits";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { createClient } from "@supabase/supabase-js";
@@ -304,9 +305,11 @@ publicShareRoutes.post("/redeem", async (c) => {
   if (!env.SUPABASE_URL || !env.SUPABASE_PUBLISHABLE_KEY || !env.SUPABASE_SECRET_KEY) {
     throw new HTTPException(503, { message: "Sharing is unavailable." });
   }
-  const { token } = z
-    .object({ token: z.string().trim().min(16).max(128) })
-    .parse(await c.req.json().catch(() => null));
+  const input = z.object({ token: z.string().trim().min(16).max(128) })
+    .safeParse(await readBoundedJson(c.req.raw, 1024));
+  if (!input.success) return c.json({ error: "This share link is invalid." }, 400);
+  await limitAction(env, "guest-join", c.req.header("CF-Connecting-IP") ?? "local");
+  const { token } = input.data;
 
   const tokenHash = await digest(token);
   const db = database(env).schema("writerflow");
