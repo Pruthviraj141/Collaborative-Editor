@@ -947,19 +947,34 @@ function WritingRoom({
           {!canvas && voiceSlot}
 
           {!isGuest && (
-            <button type="button" onClick={() => setModal("history")}>
+            <button
+              type="button"
+              className="doc-desktop-history-btn"
+              onClick={() => setModal("history")}
+            >
               <HistoryIcon size={15} /> History
             </button>
           )}
 
+          {editable && (
+            <button
+              type="button"
+              className="doc-mobile-diagram-btn"
+              onClick={() => insertDiagram()}
+            >
+              <Network size={15} /> Diagram
+            </button>
+          )}
+
           {grant.role === "owner" && !denied && (
-            <button type="button" className="primary-soft" onClick={() => setModal("share")}>
+            <button type="button" className="primary-soft doc-share-btn" onClick={() => setModal("share")}>
               <Share2 size={15} /> Share
             </button>
           )}
 
           <button
             type="button"
+            className="doc-focus-btn"
             aria-label="Toggle focus mode"
             aria-pressed={focus}
             title="Focus mode (Ctrl/Cmd+Shift+F)"
@@ -971,6 +986,7 @@ function WritingRoom({
           <div className="doc-more-wrap" {...actionsMenu}>
             <button
               type="button"
+              className="doc-more-btn"
               aria-label="Document actions"
               aria-haspopup="menu"
               title="Document actions"
@@ -981,6 +997,19 @@ function WritingRoom({
             </button>
             {actionsOpen && (
               <div className="doc-dropdown" role="menu">
+                {!isGuest && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="doc-mobile-history-item"
+                    onClick={() => {
+                      setActionsOpen(false);
+                      setModal("history");
+                    }}
+                  >
+                    <HistoryIcon size={15} /> History
+                  </button>
+                )}
                 <button
                   type="button"
                   role="menuitem"
@@ -1321,7 +1350,11 @@ function WritingRoom({
           <span className="format-sep" aria-hidden="true" />
 
           <div className="format-group">
-            <button type="button" className="format-pill-btn" onClick={() => insertDiagram()}>
+            <button
+              type="button"
+              className="format-pill-btn format-diagram-btn"
+              onClick={() => insertDiagram()}
+            >
               <Network size={15} /> Diagram
             </button>
             <button

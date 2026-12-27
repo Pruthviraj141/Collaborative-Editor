@@ -3,12 +3,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   ArrowRight,
   Box,
-  Columns2,
+  Check,
   Database,
   Eye,
   EyeOff,
   FileText,
   GitBranch,
+  Link2,
   Mic,
   MousePointer2,
   PenTool,
@@ -45,47 +46,154 @@ function generateQuickCredentials(): { username: string; password: string } {
   return { username: `wf_${tag}`, password };
 }
 
+type PreviewTab = "spec" | "diagram" | "voice";
+
 function WorkspacePreview() {
+  const [tab, setTab] = useState<PreviewTab>("spec");
+
   return (
-    <div className="landing-preview" aria-hidden="true">
-      <div className="landing-preview-bar">
-        <Columns2 size={15} /> <span>Workspace</span> <span className="preview-divider">/</span>{" "}
-        System notes
-        <div className="preview-voice-chip">
+    <div className="wf-stage" aria-label="Interactive workspace preview">
+      <div className="wf-stage-chrome">
+        <div className="wf-stage-dots" aria-hidden="true">
           <i />
-          <span>Voice</span>
+          <i />
+          <i />
         </div>
-        <div className="preview-avatars">
-          <span>JL</span>
-          <span>AM</span>
+        <div className="wf-stage-tabs" role="tablist" aria-label="Preview views">
+          {(
+            [
+              { id: "spec", label: "Spec", icon: FileText },
+              { id: "diagram", label: "Diagram", icon: PenTool },
+              { id: "voice", label: "Voice", icon: Mic }
+            ] as const
+          ).map(({ id, label, icon: Icon }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              className={tab === id ? "is-active" : ""}
+              onClick={() => setTab(id)}
+            >
+              <Icon size={12} />
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="wf-stage-meta" aria-hidden="true">
+          <span className="wf-live-dot" />
+          <span className="wf-stage-avatars">
+            <b>AR</b>
+            <b>DL</b>
+          </span>
         </div>
       </div>
-      <div className="landing-preview-content">
-        <div className="preview-label">
-          <FileText size={14} /> Design notes
-        </div>
-        <div className="preview-title">System overview</div>
-        <p>
-          Requests enter through the API, then flow to storage.
-          <span className="preview-caret" />
-        </p>
-        <div className="preview-diagram">
-          <span>
-            <Box size={15} /> Client
-          </span>
-          <i />
-          <span>
-            <GitBranch size={15} /> API
-          </span>
-          <i />
-          <span>
-            <Database size={15} /> Storage
-          </span>
-        </div>
-        <div className="preview-cursor">
-          <MousePointer2 size={16} fill="currentColor" />
-          <span>Alex</span>
-        </div>
+
+      <div className="wf-stage-body">
+        {tab === "spec" && (
+          <div className="wf-pane wf-pane-spec">
+            <div className="wf-pane-kicker">
+              <FileText size={13} /> Engineering Spec
+              <span className="wf-saved-chip">
+                <Check size={11} /> Saved
+              </span>
+            </div>
+            <h3>Realtime sync architecture</h3>
+            <p>
+              Updates stream directly over WebSockets into a single SQLite room. Switch to{" "}
+              <button type="button" className="wf-inline-link" onClick={() => setTab("diagram")}>
+                the diagram
+              </button>{" "}
+              without losing the call.
+              <span className="wf-caret" aria-hidden="true" />
+            </p>
+            <div className="wf-inline-diagram" aria-hidden="true">
+              <span>
+                <Box size={13} /> Client
+              </span>
+              <i />
+              <span>
+                <GitBranch size={13} /> Worker
+              </span>
+              <i />
+              <span>
+                <Database size={13} /> Room
+              </span>
+            </div>
+            <div className="wf-cursor wf-cursor-a" aria-hidden="true">
+              <MousePointer2 size={14} fill="currentColor" />
+              <span>Diya</span>
+            </div>
+          </div>
+        )}
+
+        {tab === "diagram" && (
+          <div className="wf-pane wf-pane-diagram">
+            <div className="wf-diagram-grid" aria-hidden="true">
+              <div className="wf-node wf-node-a">
+                <Box size={14} />
+                <div>
+                  <strong>Browser</strong>
+                  <small>Yjs + React</small>
+                </div>
+              </div>
+              <svg className="wf-edge-svg" viewBox="0 0 120 40" aria-hidden="true">
+                <path d="M 4 20 L 108 20" />
+                <polygon points="106,14 118,20 106,26" />
+              </svg>
+              <div className="wf-node wf-node-b is-selected">
+                <GitBranch size={14} />
+                <div>
+                  <strong>Edge Room</strong>
+                  <small>Durable Object</small>
+                </div>
+              </div>
+            </div>
+            <div className="wf-stage-caption">
+              <span>Smart Pen converts rough strokes into clean shapes.</span>
+              <span className="wf-mono-chip">Shift · Lock ratio</span>
+            </div>
+          </div>
+        )}
+
+        {tab === "voice" && (
+          <div className="wf-pane wf-pane-voice">
+            <div className="wf-voice-header">
+              <div>
+                <strong>Room audio active</strong>
+                <small>Same tab across writing and diagrams</small>
+              </div>
+              <span className="wf-voice-live">
+                <i /> Live
+              </span>
+            </div>
+            <div className="wf-speakers">
+              <div className="wf-speaker is-speaking">
+                <span className="wf-speaker-avatar">AR</span>
+                <div className="wf-speaker-info">
+                  <strong>Aarav</strong>
+                  <small>Speaking</small>
+                </div>
+                <div className="wf-eq" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                  <i />
+                </div>
+              </div>
+              <div className="wf-speaker">
+                <span className="wf-speaker-avatar is-alt">DL</span>
+                <div className="wf-speaker-info">
+                  <strong>Diya</strong>
+                  <small>Guest link</small>
+                </div>
+                <span className="wf-mono-chip">
+                  <Link2 size={11} /> No login
+                </span>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -161,38 +269,60 @@ export default function Auth({
 
   return (
     <main className="auth-layout">
-      <header className="entry-header">
+      <header className="entry-header auth-header">
         <div className="brand">
           <BrandMark /> WriterFlow
         </div>
-        {theme}
+        <div className="auth-header-right">
+          <span className="auth-version-tag">2.0</span>
+          {theme}
+        </div>
       </header>
+
       <section className="auth-story">
         <div className="auth-intro">
           <h1>
-            Write specs.{" "}
+            Write together.{" "}
             <br />
-            Draw systems.
+            Draw the system.
           </h1>
-          <p>Keep your notes, architecture diagrams, and live team voice in one workspace.</p>
-          <div className="auth-feature-pills" aria-hidden="true">
+          <p className="auth-lead">
+            Documents, Smart Pen architecture diagrams, and team voice inside one shared tab.
+          </p>
+          <div className="auth-meta-row" aria-hidden="true">
             <span>
-              <FileText size={13} /> Live docs
+              <FileText size={13} /> Docs
             </span>
             <span>
-              <PenTool size={13} /> Smart diagrams
+              <PenTool size={13} /> Diagrams
             </span>
             <span>
-              <Mic size={13} /> Built-in voice
+              <Mic size={13} /> Live Voice
+            </span>
+            <span>
+              <Link2 size={13} /> Guest Links
             </span>
           </div>
         </div>
         <WorkspacePreview />
       </section>
+
       <section className="auth-form">
         <div className="auth-card">
-          <h2>{create ? "Create your account" : "Sign in to WriterFlow"}</h2>
+          <div className="auth-card-head">
+            <h2>{create ? "Create your account" : "Sign in to WriterFlow"}</h2>
+            <p>
+              {create
+                ? "Pick a username to start saving documents."
+                : "Enter your workspace or jump straight in."}
+            </p>
+          </div>
+
           <div className="auth-choice" role="group" aria-label="Account action">
+            <span
+              className={`auth-choice-thumb ${create ? "is-right" : ""}`}
+              aria-hidden="true"
+            />
             <button
               type="button"
               aria-pressed={!create}
@@ -214,13 +344,14 @@ export default function Auth({
               Create account
             </button>
           </div>
+
           <form onSubmit={submit}>
             <label>
               Username
               <input
                 name="username"
                 type="text"
-                placeholder="e.g. alex_dev"
+                placeholder="alex_dev"
                 autoComplete="username"
                 enterKeyHint="next"
                 value={username}
@@ -239,7 +370,7 @@ export default function Auth({
                 <input
                   name="password"
                   type={showPassword ? "text" : "password"}
-                  placeholder={create ? "At least 8 characters" : "Enter your password"}
+                  placeholder={create ? "Min. 8 characters" : "Your password"}
                   autoComplete={create ? "new-password" : "current-password"}
                   enterKeyHint="go"
                   minLength={create ? 8 : 1}
@@ -252,11 +383,15 @@ export default function Auth({
                   aria-pressed={showPassword}
                   onClick={() => setShowPassword((v) => !v)}
                 >
-                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
               </div>
             </label>
-            <button className="primary auth-submit-btn" disabled={!client || busy} aria-busy={busyMode === "form"}>
+            <button
+              className="auth-submit-btn"
+              disabled={!client || busy}
+              aria-busy={busyMode === "form"}
+            >
               {busyMode === "form" ? (
                 <>
                   <span className="auth-spinner" aria-hidden="true" />
@@ -264,7 +399,8 @@ export default function Auth({
                 </>
               ) : (
                 <>
-                  Continue <ArrowRight size={16} className="auth-arrow" />
+                  <span>Continue</span>
+                  <ArrowRight size={16} className="auth-arrow" />
                 </>
               )}
             </button>
@@ -281,11 +417,12 @@ export default function Auth({
             aria-busy={busyMode === "quick"}
             onClick={quickStart}
           >
-            <Zap size={16} className="auth-quick-icon" />
+            <Zap size={15} />
             <span>
               {busyMode === "quick" ? "Opening workspace…" : "Quick start in 1 click"}
             </span>
           </button>
+          <p className="auth-quick-note">Creates a private workspace instantly — no signup form.</p>
 
           {!client && <p role="alert">Authentication is not configured.</p>}
           {error && <p role="alert">{error}</p>}

@@ -1027,6 +1027,11 @@ h2 {
   position: relative;
 }
 
+.doc-mobile-diagram-btn,
+.doc-mobile-history-item {
+  display: none;
+}
+
 .format-link-popover {
   position: absolute;
   top: calc(100% + 6px);
@@ -2803,12 +2808,59 @@ h2 {
   .document-bar {
     top: 54px;
     padding: 6px 10px;
+    overflow: visible;
   }
   .document-actions {
     width: 100%;
     margin-left: 0;
-    overflow-x: auto;
+    overflow: visible;
     flex-wrap: nowrap;
+    gap: 4px;
+    align-items: center;
+  }
+  .document-actions .presence {
+    display: none;
+  }
+  .doc-desktop-history-btn {
+    display: none;
+  }
+  .doc-mobile-diagram-btn {
+    display: inline-flex;
+    padding: 6px 9px;
+    font-size: 12.5px;
+    border: 1px solid var(--border);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .doc-mobile-history-item {
+    display: flex;
+  }
+  .document-actions .voice-join-btn,
+  .document-actions .doc-share-btn {
+    padding: 6px 9px;
+    font-size: 12.5px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .document-actions .doc-focus-btn {
+    padding: 6px 7px;
+    flex-shrink: 0;
+  }
+  .document-actions .doc-more-wrap {
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+  .document-actions .doc-more-btn {
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+  }
+  .doc-dropdown {
+    right: 0;
+    z-index: 50;
+    max-width: calc(100vw - 20px);
+  }
+  .format-bar .format-diagram-btn {
+    display: none;
   }
   .format-bar {
     top: auto;
